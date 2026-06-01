@@ -135,7 +135,7 @@ bash install-all.sh to make the new skill available
 | 03-incident | `risk-to-action` | ✅ complete | — |
 | 04-security | `ios-signing-risk` | ✅ complete | — |
 | 07-devops | `repo-compass` | ✅ complete | — |
-| 07-devops | `repo-publication-prep` | 📋 promoted | PycharmProjects · DNSResolver · StudySaurus, 2026-05-24 |
+| 07-devops | `repo-publication-prep` | ✅ complete | — |
 | 07-devops | `github-history-wipe` | 📋 promoted | PycharmProjects session, 2026-05-24 |
 | 07-devops | `repo-security-bootstrap` | 📋 promoted | PycharmProjects session, 2026-05-24 |
 | 07-devops | `python-ci-template` | 📋 promoted | archive session, 2026-05-24 |
