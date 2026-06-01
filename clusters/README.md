@@ -20,7 +20,7 @@ folder with its own README describing the skills inside it.
 
 ## Adding a new cluster
 
-1. Create a folder with the next available number prefix: `08-name/`
+1. Create a folder with the next available number prefix: `09-name/`
 2. Add a `README.md` in the new folder following the format in any existing cluster README
 3. Update this index table
 4. Update the main `loadout/README.md` skills index
