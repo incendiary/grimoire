@@ -71,6 +71,9 @@ Items marked "Ship: copy to ~/.claude/skills/..." are legacy — the install pat
 
 ### 05-technical
 
+- **ui-ux-product-audit**: Add worked example: full SaaS UI audit with implemented top-3 fixes
+- **ui-ux-product-audit**: Add stack-specific checklist variants (React+Tailwind, Vue, Svelte)
+- **ui-ux-product-audit**: Test on 3 real frontend repos and capture recurring anti-patterns
 
 ### 07-devops
 
