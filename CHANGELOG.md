@@ -11,6 +11,14 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.6.12] — 2026-06-18
+
+PE binary analysis reference additions and API hashing end-to-end example.
+
+### Added
+
+---
+
 ## [1.6.11] — 2026-06-18
 
 README lag ticks for installed skills.
