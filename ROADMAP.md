@@ -131,7 +131,6 @@ Items marked "Ship: copy to ~/.claude/skills/..." are legacy — the install pat
 - **terraform-version-compat**: Add known-good version matrix for frequently used module combinations
 
 
-
 ---
 
 ## Infrastructure roadmap

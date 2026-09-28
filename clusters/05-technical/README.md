@@ -9,8 +9,6 @@ without repetition.
 
 ## Skills
 
-
-
 ### [test-bootstrap](test-bootstrap/) ✅ complete
 
 Adds a unit test layer to projects with no tests, or fills coverage gaps in partially
@@ -48,18 +46,7 @@ enough detail for a lesser-capable agent to execute them independently. Chains t
 
 ## When to invoke — workflow guide
 
-### Workflow 1: PE parsing and binary introspection
-
-**Trigger:** "Parse this PE manually" / "Walk import table without helper APIs"
-
-```
- ↓
-[implement/verify parser]  → direct struct access + annotation discipline
- ↓
-karpathy-verify            → validate correctness and edge-case handling
-```
-
-### Workflow 2: Test layer bootstrap
+### Workflow 1: Test layer bootstrap
 
 **Trigger:** "This project has no tests" / "Add coverage for this module"
 
@@ -72,7 +59,7 @@ python-ci-template / dotnet-ci-template / workflow update
        → ensure CI enforces test execution
 ```
 
-### Workflow 3: Holistic codebase review
+### Workflow 2: Holistic codebase review
 
 **Trigger:** "Review this codebase" / "What will break as this scales?" / "Audit before a release"
 

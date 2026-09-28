@@ -183,11 +183,12 @@ Seven public clusters + two private (via submodule). See [clusters/README.md](cl
 | 02 | [comms](clusters/02-comms/) | public | Tone review, style rewriting, executive translation |
 | 03 | [incident](clusters/03-incident/) | public | Evidence collection, incident docs, risk action plans |
 | 04 | [security](clusters/04-security/) | public | iOS signing risk analysis |
-| 05 | [technical](clusters/05-technical/) | public | PE binary parsing, test bootstrapping |
+| 05 | [technical](clusters/05-technical/) | public | Test bootstrapping |
 | 07 | [devops](clusters/07-devops/) | public | CI templates, repo publication, history wiping, secrets |
 
-> **Private clusters** live in a separate repo ([grimoire-private](https://github.com/incendiary/grimoire-private))
-> mounted as a git submodule at `clusters-private/`. See [Private submodule](#private-submodule) below.
+> **Private clusters** live in separate repos ([grimoire-private](https://github.com/incendiary/grimoire-private),
+> [grimoire-offsec](https://github.com/incendiary/grimoire-offsec)) mounted as git submodules at
+> `clusters-private/` and `clusters-offsec/`. See [Private submodule](#private-submodule) below.
 
 ---
 
@@ -249,18 +250,19 @@ Seven public clusters + two private (via submodule). See [clusters/README.md](cl
 
 ## Private submodule
 
-Personal or team-specific clusters that don't belong in the shared repo live in a
-separate private repository, mounted as a git submodule at `clusters-private/`.
+Personal, team-specific, or offensive-security clusters that don't belong in the shared
+public repo live in separate private repositories, each mounted as a git submodule under
+`clusters-<name>/` (e.g. `clusters-private/`, `clusters-offsec/`).
 
-### Using the existing private submodule
+### Using the existing private submodules
 
 ```bash
 git submodule init && git submodule update
 ```
 
 Or clone with `--recurse-submodules`. The install scripts (`install-all.sh`,
-`build.sh`, `install-vscode.sh`) automatically detect and include skills from
-`clusters-private/clusters/` when the submodule is initialised.
+`build.sh`, `install-vscode.sh`) automatically detect and include skills from any
+mounted `clusters-*/clusters/` submodule.
 
 ### Creating your own private submodule
 

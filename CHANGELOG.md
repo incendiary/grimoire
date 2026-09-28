@@ -11,6 +11,25 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [1.7.0] — 2026-09-28
+
+Offensive-security content extracted to its own private submodule.
+
+### Added
+
+
+### Changed
+
+- `install-all.sh`, `uninstall-all.sh`, `build.sh`: discover any mounted
+  `clusters-*/clusters` submodule instead of hardcoding `clusters-private/`
+- `scripts/roadmap-close.sh`, `scripts/skill-dependency-graph.sh`,
+  `clusters/01-meta/skill-keyword-lookup/find-skill.sh`: same generalisation
+- `validate.yml`: shellcheck exclusion generalised from `clusters-private/*` to
+  `clusters-*/*`
+- `VERSION`: 1.6.36 → 1.7.0
+
+---
+
 ## [1.6.15] — 2026-06-18
 
 Install scripts resolve full Node.js path at install time.
