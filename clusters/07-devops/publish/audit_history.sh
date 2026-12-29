@@ -19,9 +19,14 @@ if ! git rev-parse --git-dir > /dev/null 2>&1; then
   exit 1
 fi
 
+if ! git rev-parse -q --verify HEAD > /dev/null; then
+  echo "ERROR: HEAD in $REPO has no commits, so there is nothing to audit. Check the branch name."
+  exit 1
+fi
+
 commit_count=$(git rev-list --count HEAD 2>/dev/null || echo 0)
 branch_count=$(git branch -a | wc -l | tr -d ' ')
-first_commit=$(git log --reverse --format="%ar" | head -1)
+first_commit=$(git log --reverse --format="%ar" | sed -n 1p)  # not head: SIGPIPE kills the script under pipefail
 
 echo "=== Git history audit: $REPO ==="
 echo ""
@@ -33,12 +38,14 @@ echo ""
 # --- gitleaks scan (preferred) ---
 if command -v gitleaks > /dev/null 2>&1; then
   echo "--- gitleaks scan (full history) ---"
-  if gitleaks detect --source . --log-opts="--all" --no-banner 2>/dev/null; then
-    echo "  CLEAN: gitleaks found no secrets in history."
-  else
-    echo ""
-    echo "  SECRETS FOUND — see gitleaks output above."
-  fi
+  leak_rc=0
+  gitleaks detect --source . --log-opts="--all" --no-banner --no-color -v --redact --exit-code 2 || leak_rc=$?
+  echo ""
+  case "$leak_rc" in
+    0) echo "  CLEAN: gitleaks found no secrets in history." ;;
+    2) echo "  SECRETS FOUND: see gitleaks output above." ;;
+    *) echo "  ERROR: gitleaks failed (exit $leak_rc). The history has NOT been checked for secrets." ;;
+  esac
 else
   echo "--- gitleaks not found; falling back to grep patterns ---"
   echo "    Install gitleaks for a more thorough scan."
@@ -70,6 +77,13 @@ else
 fi
 
 echo ""
+echo "--- Identities in history (author, committer, tagger) ---"
+{ git log --all --format='%an <%ae>%n%cn <%ce>'
+  git for-each-ref --format='%(taggername) %(taggeremail)' refs/tags
+} | sed '/^ *$/d' | sort | uniq -c | sort -rn
+echo "  Anything that is not a noreply address becomes public with the history."
+
+echo ""
 echo "=== Recommendation ==="
 echo ""
 
@@ -78,7 +92,7 @@ if [ "$commit_count" -le 5 ]; then
   echo "  → Consider a fresh init (publish-history-wipe) to produce a clean public history."
 elif [ "$commit_count" -ge 50 ]; then
   echo "  HISTORY VALUE: High ($commit_count commits — meaningful progression)"
-  echo "  → Prefer git filter-repo for targeted secret removal if any found."
+  echo "  → Worth keeping if it is clean."
 else
   echo "  HISTORY VALUE: Moderate ($commit_count commits)"
   echo "  → Ask the user whether history is worth preserving before choosing an approach."
@@ -86,6 +100,6 @@ fi
 
 echo ""
 echo "  Next step: review gitleaks output above, then choose:"
-echo "    Secrets + history worth keeping → git filter-repo (targeted)"
-echo "    Secrets + history is noise      → fresh init (publish-history-wipe skill)"
-echo "    No secrets                      → proceed; review .gitignore only"
+echo "    Secrets                         → STOP: rotate them; the owner picks fresh repo or filter-repo"
+echo "    Personal or engagement data     → fresh repo (publish-history-wipe skill)"
+echo "    Clean                           → keep history; review .gitignore only"

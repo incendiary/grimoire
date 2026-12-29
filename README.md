@@ -227,6 +227,17 @@ bash scripts/init-private-submodule.sh
 This creates a new private GitHub repo, scaffolds the correct directory structure,
 and wires it as a submodule. See the script's `--help` for options.
 
+## Licence
+
+[PolyForm Noncommercial 1.0.0](LICENSE). The source is available and free for personal,
+hobby, research, educational, charitable and other noncommercial use. This is not an
+OSI-approved open source licence.
+
+Charities, schools, public research bodies and government institutions may use it under
+this licence. Commercial use, including paid work for a business, needs a separate
+licence from the author. Open an issue at
+https://github.com/incendiary/grimoire to ask.
+
 ---
 
 ## Note

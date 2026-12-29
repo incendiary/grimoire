@@ -27,6 +27,8 @@ workflow.
 
 ### Fixed
 
+- `publish`: `audit_history.sh` exited silently on repos with a long history (SIGPIPE from `head` under `pipefail`). It now shows redacted findings, tells a gitleaks failure from a leak, and explains an empty repo.
+- `publish-history-wipe`: `capture-releases.sh` asked `gh release list` for a `body` field it does not have, so it failed before every wipe; it now reads the releases API, and a failed call no longer overwrites an earlier backup. The documented commit command combined `-m` and `-c`, which git rejects.
 - `ci-local` auto-fix now runs the failed step's own Black, `ruff check` or `ruff format` command in write mode, with the
   same paths and working directory. Previously a `ruff format --check` failure ran `ruff check --fix`, a step running
   both tools fixed only one, and any failed step mentioning "trufflehog" ran `ruff check --fix .` on the repo. `--sync`
@@ -39,6 +41,9 @@ workflow.
 
 ### Added
 
+- `LICENSE`: PolyForm Noncommercial 1.0.0, now the default in the licence standard in `publish`.
+- `publish` now covers the whole private-to-public path: a read-only probe, a history decision, pre-flight checks, a hard stop for the owner's yes, go-live, secret scanning, push protection, branch protection, and anonymous verification. It also audits repos that are already public, with a surgical history edit, or a new repo holding the cleaned history, as alternatives to a wipe. `audit_history.sh` lists every author, committer and tagger identity.
+- `publish-history-wipe`: fresh-repo method for sensitive history, because a force push leaves old commits fetchable on GitHub.
 - `roadmap-plan`: writes a `ROADMAP.md` from a review or audit to a nine-field item standard
   (tier, dependencies, files, context, steps, verify with a negative check, do-not, done-when,
   PR title) so cheaper agents can execute items cold; `check-items.py` enforces completeness.

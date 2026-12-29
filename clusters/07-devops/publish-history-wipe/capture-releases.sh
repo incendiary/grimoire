@@ -7,7 +7,7 @@
 #   If no argument supplied, uses the remote origin of the current repo.
 #
 # Output:
-#   releases-backup.json in the current directory
+#   releases-backup.json in the current directory (attached files are not included)
 #
 # Requires: gh CLI authenticated
 
@@ -26,9 +26,16 @@ fi
 
 echo "Capturing releases for $REPO ..."
 
-# Get all releases (up to 100)
-gh release list --repo "$REPO" --limit 100 --json tagName,name,body,isDraft,isPrerelease,publishedAt \
-    > releases-backup.json
+# `gh release list --json` has no body field, so read the API directly.
+# Write to a temp file first, so a failed call cannot overwrite an earlier backup.
+if ! gh api "repos/$REPO/releases" --paginate \
+    --jq '.[] | {tagName: .tag_name, name, body, isDraft: .draft, isPrerelease: .prerelease, publishedAt: .published_at}' \
+    | jq -s . > releases-backup.json.tmp; then
+    rm -f releases-backup.json.tmp
+    echo "ERROR: could not read releases for $REPO. No backup written."
+    exit 1
+fi
+mv releases-backup.json.tmp releases-backup.json
 
 COUNT=$(jq length releases-backup.json)
 echo "Captured $COUNT release(s) to releases-backup.json"

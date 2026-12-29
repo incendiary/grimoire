@@ -1,6 +1,6 @@
 ---
 name: publish-history-wipe
-description: "Replaces a public repo's git history with a fresh single commit after scanning for sensitive strings, capturing releases and tags, and force pushing. Use when a repo needs clean history before publication and history need not be kept, or when git filter-repo has already been tried and references remain. Part of publishing; start with publish."
+description: "Publishes a repo without its git history: a fresh repo holding one commit when the old history is sensitive, or a force push over the existing repo when it is only untidy. Scans for sensitive strings, captures releases and tags, and stops for approval. Use when a repo needs clean history before publication and history need not be kept, or when git filter-repo has already been tried and references remain. Part of publishing; start with publish."
 ---
 # publish-history-wipe
 
@@ -10,54 +10,92 @@ description: "Replaces a public repo's git history with a fresh single commit af
 > **Source:** PycharmProjects session (pattern detected 16x)
 
 ## Description
-Fresh `git init` workflow for public repos: clone to `/tmp`, scan for sensitive strings,
-capture releases and tags, wipe history, force push, recreate releases.
+Replaces a repo's history with a single commit whose tree is identical to the release
+commit. Two methods:
+
+| Why the history must go | Method |
+|---|---|
+| It holds personal, employer or engagement data, or a secret | **A. Fresh repo** |
+| It is only noise | **B. Force push** |
+
+Method B is not a clean-up. GitHub keeps old commits fetchable through `refs/pull/N/head`
+if the repo ever had a PR, open or closed, and by SHA or through forks regardless.
 
 Invoke when: a repo needs a clean history before publication and history preservation
 is not required, or when `git filter-repo` has already been attempted and references remain.
 
 ## Context needed
-- List of repos to process
+- The commit to publish: final, reviewed, and carrying the release version
 - Sensitive string patterns to scan for (corporate names, hostnames, credentials)
-- Whether each repo has GitHub releases or tags that need recreating
+- Whether the repo has releases, tags, issues, secrets or variables that need recreating
 
 ## What to do
+Set the variables again in every new shell: agent shells do not keep them between calls.
+`<skill-dir>` is the folder holding this skill's scripts.
 
-For each repo:
+### 1. Scan and capture
+If a secret turns up, stop and have the owner rotate it: a wipe does not un-leak it.
 
 ```bash
-# 1. Clone to a temp location
-cd /tmp && git clone git@github.com:incendiary/<repo>.git <repo>-wipe && cd <repo>-wipe
+R=<owner>/<repo>
+git clone "git@github.com:${R:?}.git" && cd <repo>
+gitleaks dir . && git grep -nIiE '<corp-name>|<internal-hostname>|<personal-email>'
 
-# 2. Scan for sensitive strings before touching anything
-grep -rI --include="*.py" --include="*.cs" --include="*.sh" --include="*.md" \
-  -l "<corp-name>\|<internal-hostname>\|<internal-ip>" .
+bash <skill-dir>/capture-releases.sh "${R:?}"      # writes releases-backup.json, without attached files
+git tag -l > tags-backup.txt
+gh repo view "$R" --json description,homepageUrl,repositoryTopics
+gh secret list -R "$R"; gh variable list -R "$R"   # secret values cannot be read back
+```
+Download any release files worth keeping with `gh release download <tag> -R "$R"`: they go when
+the old repo is deleted.
 
-# 3. Capture releases and tags to JSON
-gh release list --repo incendiary/<repo> --json tagName,name,body,isDraft,isPrerelease \
-  > /tmp/<repo>-releases.json
-git tag -l > /tmp/<repo>-tags.txt
+### 2. Get approval
+Tell the owner which method, and what is lost: commits, and for method A also PRs, issues,
+releases, stars, forks, settings and secret values. **Wait for an explicit yes. Never wipe without one.**
 
-# 4. Confirm with user before wiping — show what will be lost
+### 3. Build the single commit
+`commit-tree` reuses the existing tree, so the content cannot drift:
 
-# 5. Wipe history
-rm -rf .git
-git init
-git branch -m main
-git add .
-git commit -m "Initial commit" \
-  --author="incendiary <email>" \
-  -c "author.email=<public-email>"
-
-# 6. Force push
-git remote add origin git@github.com:incendiary/<repo>.git
-git push --force --set-upstream origin main
-
-# 7. Recreate releases from JSON
-# (use gh release create for each entry in the JSON)
+```bash
+git config user.name "<public-name>"
+git config user.email "<id>+<login>@users.noreply.github.com"
+NEW=$(git commit-tree '<sha>^{tree}' -m "Initial commit")
+git log -1 --format='%ae %ce' "$NEW"               # both must be the public address
 ```
 
-Always confirm with the user after step 4, before step 5. Never wipe without explicit approval.
+### 4A. Fresh repo
+If the repo is public, make it private first: renaming it does not hide it. This loses its stars
+and detaches its forks, which stay public. Do not go on until the check prints `PRIVATE`:
+```bash
+gh repo edit "${R:?}" --visibility private --accept-visibility-change-consequences   # only if public
+gh repo view "${R:?}" --json visibility --jq .visibility
+```
+```bash
+gh repo rename <repo>-old -R "${R:?}" --yes
+gh repo create "${R:?}" --private --description "<description>"
+git push "git@github.com:${R:?}.git" "${NEW:?}:refs/heads/main"
+```
+Restore topics, variables and secrets, then **verify while it is still private**:
+```bash
+git ls-remote "git@github.com:$R.git"              # HEAD and refs/heads/main only
+gh api "repos/$R/commits" --paginate --jq '.[].commit | .author.email, .committer.email' | sort -u
+gh run list -R "$R" --limit 5                      # CI green on every matrix leg
+```
+Work from a new clone afterwards: the old one still tracks the old history.
+
+Keep `<repo>-old` private. Until it is deleted, the content can be recovered. **Deleting it
+needs a separate, explicit yes**, given after the new repo is verified.
+
+### 4B. Force push
+```bash
+git push --force origin "${NEW:?}:refs/heads/main"
+```
+Delete old branches and tags on the remote too, or they keep the old history alive.
+
+### 5. Afterwards
+Recreate only the issues and releases still wanted. `recreate-releases.sh` recreates every
+captured release, but old tags would all point at the new commit, so skip superseded ones.
+Then return to `publish` step 4.
 
 ## Archived repo handling
 
@@ -72,34 +110,10 @@ gh repo archive incendiary/<repo>
 The `gh repo unarchive` step requires owner permissions. If the repo is organisation-owned,
 check that your token has the `repo` and `admin:org` scopes.
 
-## Author email override
-
-The commit author email is embedded in the initial commit metadata. To ensure the
-fresh history does not leak a non-public email address, override at commit time:
-
-```bash
-GIT_AUTHOR_EMAIL="<public-email>" GIT_COMMITTER_EMAIL="<public-email>" \
-  git commit -m "chore: initial commit" --author="Your Name <<public-email>>"
-```
-
-Or configure locally before the commit (scoped to this repo only):
-```bash
-git config user.email "<public-email>"
-git commit -m "chore: initial commit"
-```
-
-Verify the result:
-```bash
-git log --format="%H %ae %ce" -1
-```
-
-Both author email (`%ae`) and committer email (`%ce`) must show the intended public address.
-
 ## Gotchas
-- Archived repos must be unarchived before force push, then re-archived afterwards
-- `git author email` in commit metadata survives content wipes — override explicitly at commit time
-- GitHub releases are not part of git history — they will be lost and must be recreated manually
+- GitHub releases are not part of git history: method A loses them. Method B keeps them, but deleting a tag turns its release into a draft
 - If the repo has open PRs or branch protection, the force push will fail — resolve first
+- Git LFS objects are not copied by the push: run `git lfs push --all <new-remote>` if the repo uses LFS
 - Tags without corresponding releases are separate from `gh release list` — run both
   `git tag -l` and `gh release list` before wiping; there is no way to recover them after
 
