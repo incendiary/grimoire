@@ -21,7 +21,8 @@
 # exists yet.
 #
 # Exit code: 0 by default (a normal run never breaks your shell). With --gate,
-# non-zero on a genuine check failure, so the pre-push hook blocks the push.
+# non-zero on a genuine check failure, or when an auto-fix changed files (the
+# commit being pushed lacks the fix), so the pre-push hook blocks the push.
 # --strict also counts local toolchain gaps (missing tools) as failures.
 # --no-hook never offers or installs a hook on a normal run.
 
@@ -58,6 +59,7 @@ declare -a FAILED_JOB_KEYS=()  # bash 3.2 (macOS default) has no associative
 declare -a PIN_TOOLS=()        # CI-pinned tool names, parsed from workflows'
 declare -a PIN_VERS=()         # own `pip install X==Y` / requirements files.
 RAN_ANY=false
+GATE_FIXED_FILES=""            # --gate: files an auto-fix changed, one per line
 
 job_has_failed() {
     local key="$1" k
@@ -378,6 +380,9 @@ CI_ONLY = [
                                           'OS package/setup step'),
 ]
 
+# Setup actions that check nothing, so skipping them leaves nothing unverified.
+PLUMBING = re.compile(r'(actions/checkout|[^/]+/setup-[^/@]+)@')
+
 def classify(cmd):
     for pat, reason in CI_ONLY:
         if pat.search(cmd):
@@ -471,11 +476,18 @@ with open(tmpfile, 'w') as out:
             continue
         wf_name = os.path.basename(wf)
         for job_name, job in doc['jobs'].items():
-            if not isinstance(job, dict) or 'steps' not in job:
+            if not isinstance(job, dict):
                 continue
             run_step_idx = 0
-            for step in job['steps']:
-                if not isinstance(step, dict) or 'run' not in step:
+            # A job without steps calls a reusable workflow through its own `uses:`.
+            for step in job.get('steps') or [job]:
+                if not isinstance(step, dict):
+                    continue
+                uses = str(step.get('uses') or '')
+                if uses and not PLUMBING.match(uses):
+                    reason = f'action {uses.split("@")[0]}: CI-only, unverified'
+                    out.write(f'SKIP|{b64(wf_name)}|{b64(job_name)}|{b64(step.get("name") or uses)}||{b64(reason)}\n')
+                if 'run' not in step:
                     continue
                 run_step_idx += 1
                 # Unnamed steps fall back to the job name, which collides
@@ -588,6 +600,11 @@ attempt_js_fix() {
     return 1
 }
 
+# Checksum every file git does not ignore, to see what a fixer really changed.
+file_sums() {
+    git ls-files -z --cached --others --exclude-standard | xargs -0 cksum -- 2>/dev/null
+}
+
 # Run one step and record the outcome. Trusts the exit code — no output
 # heuristics.
 run_job() {
@@ -623,9 +640,13 @@ run_job() {
     # Try auto-fix first; only record a hard failure if it doesn't resolve.
     # (The old code added to FAILED_JOBS up front then blanked the slot on a
     # successful fix, leaving an empty element that inflated the failed count.)
-    if attempt_fix "$job_name" "$command"; then
-        return 0
+    local before="" fix_rc=0
+    [[ "$GATE" == true ]] && before=$(file_sums)
+    attempt_fix "$job_name" "$command" || fix_rc=$?
+    if [[ "$GATE" == true ]]; then
+        GATE_FIXED_FILES+=$(diff <(echo "$before") <(file_sums) | sed -nE 's/^> [0-9]+ [0-9]+ /  - /p')$'\n'
     fi
+    [[ $fix_rc -eq 0 ]] && return 0
 
     FAILED_JOBS+=("$job_name")
     HARD_FAILURES=$((HARD_FAILURES + 1))  # a genuine check failure — gates a push
@@ -712,7 +733,10 @@ main() {
     local parse_rc=$?
     if [[ $parse_rc -eq 3 ]]; then
         echo -e "${RED}✗ PyYAML not installed — cannot parse workflows${NC}"
-        echo "   Install: pip install pyyaml"
+        local venv=.venv
+        [[ -f venv/bin/activate ]] && venv=venv
+        echo "   Install it in this repo's virtual environment, which local-ci activates:"
+        echo "   python3 -m venv $venv && $venv/bin/pip install pyyaml"
         exit 1
     fi
 
@@ -829,6 +853,13 @@ main "$@"
 # --strict counts them too (a missing tool blocks the push).
 if [[ "$GATE" == true && "$HARD_FAILURES" -gt 0 ]]; then
     echo -e "${RED}VALIDATION FAILED: push blocked${NC} ($HARD_FAILURES failure(s))"
+fi
+GATE_FIXED_FILES=$(echo "$GATE_FIXED_FILES" | sed '/^$/d' | sort -u)
+if [[ -n "$GATE_FIXED_FILES" ]]; then
+    echo -e "${RED}PUSH BLOCKED: auto-fix changed files, and the fix is not in your commit:${NC}"
+    echo "$GATE_FIXED_FILES"
+    echo "Review and commit these files, then push again."
     exit 1
 fi
+[[ "$GATE" == true && "$HARD_FAILURES" -gt 0 ]] && exit 1
 exit 0

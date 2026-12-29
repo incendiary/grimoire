@@ -2,6 +2,8 @@
 # test-ci-local-fix.sh — local-ci.sh runs the fixer that matches the failed step, and nothing else.
 # Stub tools log their arguments and fail while checking until something has been written.
 set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE  # inside a hook these point at the real repo
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
 
 SCRIPT="${1:-$(cd "$(dirname "$0")/.." && pwd)/clusters/07-devops/ci-local/local-ci.sh}"
 TMP="$(mktemp -d)"
@@ -78,4 +80,96 @@ gate() {
 }
 gate "unfixable first tool" $'repo: black .' $'ruff check broken\nblack --check .'
 gate "failure then success" "" $'false\necho done'
+
+# assert NAME COMMAND...: record whether COMMAND succeeds.
+assert() {
+    local name="$1"; shift
+    if "$@" > /dev/null; then echo "ok: ${name}"; else echo "FAIL: ${name}"; cat "${TMP}/out"; failed=1; fi
+}
+run_local_ci() { (cd "${TMP}/repo" && LOG="${TMP}/log" /bin/bash "${SCRIPT}" --no-hook "$@") > "${TMP}/out" 2>&1; }
+
+# The stub fixer passes on its second run without touching the repo.
+check "no-op fix" "repo: black ." "${PINNED}" "black --check ."
+rm -f "${TMP}/log"
+git -C "${TMP}/repo" init -q
+PATH="${TMP}/bin:${PATH}" assert "no-op fix: gate passes" run_local_ci --gate
+
+# End to end: a real push through the installed hook. This stub really edits app.txt.
+mkdir "${TMP}/e2e"
+cp "${TMP}/bin/pip" "${TMP}/e2e/pip"
+cp "${TMP}/bin/pip" "${TMP}/e2e/npm"
+cat > "${TMP}/e2e/black" <<'STUB'
+#!/bin/sh
+case " $* " in
+    *" --version "*) echo "black 1.2.3" ;;
+    *" --check "*) ! grep -q BAD app.txt ;;
+    *) echo good > app.txt ;;
+esac
+STUB
+chmod +x "${TMP}/e2e/"*
+
+# push_gate TOOL INSTALL_STEP CHECK_STEP
+push_gate() {
+    local repo="${TMP}/repo" remote="${TMP}/remote.git" tool="$1"
+    rm -rf "${repo}" "${remote}"
+    git init -q --bare "${remote}"
+    git init -q "${repo}"
+    mkdir -p "${repo}/.github/workflows" "${repo}/node_modules/.bin" "${repo}/node_modules/prettier"
+    cp "${TMP}/e2e/black" "${repo}/node_modules/.bin/prettier"
+    echo '{"version": "1.2.3"}' > "${repo}/node_modules/prettier/package.json"
+    echo '{"packages": {"node_modules/prettier": {"version": "1.2.3"}}}' > "${repo}/package-lock.json"
+    echo node_modules > "${repo}/.gitignore"
+    printf 'jobs:\n  lint:\n    steps:\n      - run: %s\n      - run: %s\n' "$2" "$3" > "${repo}/.github/workflows/ci.yml"
+    echo BAD > "${repo}/app.txt"
+    echo clean > "${repo}/other.txt"
+    git -C "${repo}" config user.name test
+    git -C "${repo}" config user.email test@example.invalid
+    git -C "${repo}" remote add origin "${remote}"
+    git -C "${repo}" add .
+    git -C "${repo}" commit -qm "badly formatted"
+    echo dirty > "${repo}/other.txt"
+    (cd "${repo}" && /bin/bash "${SCRIPT}" --install-hook pre-push) > /dev/null
+
+    if git -C "${repo}" push -q origin HEAD:main > "${TMP}/out" 2>&1; then
+        echo "FAIL: ${tool}: unformatted commit was pushed"; failed=1
+    else
+        echo "ok: ${tool}: unformatted commit blocked"
+    fi
+    assert "${tool}: names the fixed file" grep -q '^  - app.txt$' "${TMP}/out"
+    assert "${tool}: says commit and push again" grep -qi 'commit .*push again' "${TMP}/out"
+    if grep -q other.txt "${TMP}/out"; then echo "FAIL: ${tool}: blamed a file that was already dirty"; failed=1; fi
+
+    git -C "${repo}" commit -qm "formatted" app.txt || true
+    assert "${tool}: push succeeds once the fix is committed" git -C "${repo}" push origin HEAD:main
+    assert "${tool}: remote has the fix" test "$(git -C "${remote}" show main:app.txt)" = good
+}
+PATH="${TMP}/e2e:${PATH}" push_gate black "pip install black==1.2.3" "black --check ."
+PATH="${TMP}/e2e:${PATH}" push_gate prettier "npm ci" "node_modules/.bin/prettier --check ."
+
+# Actions cannot run locally, so they are listed and counted; checkout and setup-* are not.
+cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
+jobs:
+  scan:
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+      - uses: gitleaks/gitleaks-action@v2
+      - name: Deep scan
+        uses: trufflesecurity/trufflehog@v3
+      - run: "true"
+  shared:
+    uses: example/ci/.github/workflows/lint.yml@v1
+YAML
+run_local_ci --gate
+assert "actions counted as skipped" grep -q '3 skipped (CI-only)' "${TMP}/out"
+assert "action listed as unverified" grep -q 'skip.*gitleaks/gitleaks-action.*unverified' "${TMP}/out"
+assert "named action listed" grep -q 'skip.*Deep scan.*trufflesecurity/trufflehog' "${TMP}/out"
+assert "reusable workflow listed" grep -q 'skip.*shared.*lint.yml' "${TMP}/out"
+if grep -Eq 'checkout|setup-python' "${TMP}/out"; then echo "FAIL: plumbing actions listed"; failed=1; fi
+
+# python3 -S hides site-packages, so PyYAML is missing.
+printf '#!/bin/sh\nexec "%s" -S "$@"\n' "$(command -v python3)" > "${TMP}/e2e/python3"
+chmod +x "${TMP}/e2e/python3"
+if PATH="${TMP}/e2e:${PATH}" run_local_ci --gate; then echo "FAIL: ran without PyYAML"; failed=1; fi
+assert "missing PyYAML: names it and the venv fix" grep -q 'python3 -m venv .venv && .venv/bin/pip install pyyaml' "${TMP}/out"
 exit "${failed}"

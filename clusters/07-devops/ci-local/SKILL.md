@@ -26,7 +26,7 @@ Invoke when: "run CI locally", "test before pushing", "check linting locally", "
 
 ## Context needed
 - `.github/workflows/*.yml` (nothing to do without at least one)
-- `python3` with PyYAML (fails closed with an install hint if missing)
+- `python3` with PyYAML (fails closed if missing, and prints the command that installs it in the repo's virtual environment)
 - Local tooling for whatever the discovered `run:` steps invoke (python, node, etc.) — ideally inside the repo's own `venv`/`.venv`
 
 ---
@@ -45,6 +45,7 @@ The rule that resolves it, and that everything below follows from:
 2. **Discover.** Parse every `.github/workflows/*.yml`/`*.yaml` with `python3` + PyYAML. Honour each step's effective `working-directory` (step → job `defaults.run` → workflow `defaults.run`). Also parse the versions CI **pins** for its tools (from `pip install X==Y` steps and `-r requirements*.txt` files).
 3. **Classify.**
    - **CI-only → skipped, never run**, with a printed reason: `${{ }}` contexts, `secrets.`, `gh release`, `$GITHUB_OUTPUT`/`$GITHUB_ENV`/`$GITHUB_STEP_SUMMARY`, or OS package installs (`sudo`/`apt-get`/`yum install`/`apk add`).
+   - **`uses:` steps and reusable workflows → skipped and counted as CI-only**, so a gitleaks or trufflehog action shows up as unverified. `actions/checkout` and `setup-*` actions are left out because they check nothing.
    - Everything else is **runnable**.
    - Each job is heuristically tagged `lint`/`test`/`other` by name (for `--lint`/`--test` filtering only — never affects pass/fail).
 4. **Toolchain vs CI.** For each fixable tool the run will use (`black`/`ruff`), compare the locally-resolved version to CI's pin and print the verdict: **match** (auto-fix enabled), **mismatch** (auto-fix disabled, report-only, suggests `--sync`), **CI unpinned** (unverifiable → report-only), or **not installed**.
@@ -55,7 +56,7 @@ The rule that resolves it, and that everything below follows from:
 
 **`--sync`** builds CI's exact pinned toolchain in an ephemeral venv inside `.git/` (never your own venv, never global, never in the work tree), so mismatched tools become verified and auto-fix becomes safe. Falls back to report-only if pins can't be found or `pip install` fails.
 
-**Exit code.** A normal run always exits **0** (never breaks your shell). Under `--gate` (used by the fail-closed pre-push hook) it exits non-zero on a genuine check failure so the push is blocked, printing `VALIDATION FAILED: push blocked`. A *local toolchain gap* (a tool CI has that you don't) is reported and does **not** gate by default, since it isn't evidence the push is bad. Pass `--strict` (implies `--gate`) to make a missing tool block too (fully fail-closed).
+**Exit code.** A normal run always exits **0** (never breaks your shell). Under `--gate` (used by the fail-closed pre-push hook) it exits non-zero on a genuine check failure so the push is blocked, printing `VALIDATION FAILED: push blocked`. It also exits non-zero when an auto-fix changed files, because the commit being pushed does not contain the fix: it names the files, and you commit them and push again. Files that were already modified are not listed unless the fixer changed them. A *local toolchain gap* (a tool CI has that you don't) is reported and does **not** gate by default, since it isn't evidence the push is bad. Pass `--strict` (implies `--gate`) to make a missing tool block too (fully fail-closed).
 
 **Skipped steps are always printed.** Every run, including a run as the hook, prints the `Discovered` list first, where each CI-only step appears as `skip  <name>  (<reason>)`. Treat skipped steps as unverified, not passing.
 
@@ -140,7 +141,8 @@ Manual attention needed: 1 job(s)
 - **Version parity is only verified for black/ruff and prettier/eslint.** Other tools (pytest, mypy, etc.) run with whatever's on PATH/in the venv; the tool doesn't check their versions against CI. It never *writes* with them, so this is a reporting-accuracy caveat, not a corruption risk.
 - **Pin detection covers** inline `pip install X==Y`, `-r` requirements and `-c` constraints files, `poetry.lock` when CI runs `poetry install`, `uv.lock` when CI runs `uv sync`, and exact `==` pins in `pyproject.toml` when CI installs the project. Ranges (`^`, `~=`, `>=`) and versions baked into a container image read as "CI unpinned" → report-only, and `--sync` cannot help there.
 - **Without a venv and without `--sync`, `pip install` steps run against your ambient Python** (they're real CI commands, so they execute) — which can touch your user/global site-packages. Use a project `venv`/`.venv`, or `--sync` (isolated ephemeral env), to keep installs contained.
-- **CI-only steps are skipped, not simulated.** Anything gated on GitHub context, secrets, or OS package installs won't be verified locally; check those in CI.
+- **The gate checks the working tree, not the commit.** If you push again without committing an auto-fix, the checks pass on the fixed files and the unfixed commit goes out.
+- **CI-only steps are skipped, not simulated.** Actions, and anything gated on GitHub context, secrets, or OS package installs won't be verified locally; check those in CI.
 - **Faithful to CI, including CI's blind spots.** Commands run verbatim, so local drift shows up: a newer local `shellcheck` may flag more than CI's pinned one, and a local `node_modules`/`.venv` can widen a `find` in a CI command.
 - **`npm ci` and other dependency steps run as written.** They are validation, not CI-only, so a stale local lockfile legitimately fails the check.
 - **No cross-job graph.** `needs:` ordering and `strategy.matrix` expansion aren't modelled — steps run in file order. Stop-on-failure is enforced *within* a job, not across dependent jobs.
