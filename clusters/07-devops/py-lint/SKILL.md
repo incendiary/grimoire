@@ -1,6 +1,6 @@
 ---
 name: py-lint
-description: "Runs a Ruff and Black gate on Python code (check, then optional safe fixes and re-check), with a standard pyproject config template and pylint exceptions for pytest fixtures and long algorithm functions. Use when asked to 'lint this', 'fix ruff and black', 'set up formatting', or when CI fails on Python formatting. For the whole CI workflow use ci-local."
+description: "Runs a Ruff lint and format gate on Python code (check, then optional safe fixes and re-check), with a standard pyproject config template and pylint exceptions for pytest fixtures and long algorithm functions. Use when asked to 'lint this', 'fix ruff', 'set up formatting', or when CI fails on Python formatting. For the whole CI workflow use ci-local."
 ---
 # py-lint
 
@@ -9,22 +9,22 @@ description: "Runs a Ruff and Black gate on Python code (check, then optional sa
 > **Type:** action
 
 ## Description
-Fast, Python-only lint and format gate: Ruff and Black in check mode, optional safe
+Fast, Python-only lint and format gate: Ruff lint and `ruff format` in check mode (Black where a repo still uses it), optional safe
 auto-fix with built-in re-check, a standard `pyproject.toml` and `.pre-commit-config.yaml`
 to drop into a project, and the scoped pylint exceptions that stop recurring CI failures.
 Never commit Python that has not passed a local check.
 
-Invoke when: about to commit Python code; CI fails on Ruff, Black or pylint; setting up
-formatting or pre-commit for a Python project; writing Python in a repo that uses Ruff or Black.
-Trigger phrases: "lint this", "fix ruff and black", "set up formatting", "pre-commit for
+Invoke when: about to commit Python code; CI fails on Ruff, a format check or pylint; setting up
+formatting or pre-commit for a Python project; writing Python in a repo that uses Ruff.
+Trigger phrases: "lint this", "fix ruff", "set up formatting", "pre-commit for
 this project", "run python lint gate", "check this before commit", "write clean Python",
-"make this pass ruff", "avoid linter churn", "black-compatible style", "set up lint",
+"make this pass ruff", "avoid linter churn", "ruff format style", "set up lint",
 "CI kept failing on pylint".
 
 ## Context needed
 - Target path (`.` by default)
 - Whether auto-fix mode is allowed (`--fix`) or check-only is required
-- Whether the project uses black, ruff format, or both, and where Ruff config lives
+- Whether the project still uses Black instead of `ruff format`, and where Ruff config lives
   (`pyproject.toml`, `ruff.toml`, `.ruff.toml`)
 - Line length and selected/ignored rule sets (default 88)
 - Whether the project uses pylint in CI and has pytest tests
@@ -35,7 +35,7 @@ this project", "run python lint gate", "check this before commit", "write clean 
 
 1. **Author for formatter stability.**
    - Prefer implicit line wrapping with parentheses over backslashes.
-   - Use trailing commas in multiline literals/calls to keep Black diffs small.
+   - Use trailing commas in multiline literals/calls to keep formatter diffs small.
    - Avoid manual vertical alignment and whitespace formatting.
 
 2. **Author for Ruff correctness by default.**
@@ -51,12 +51,12 @@ this project", "run python lint gate", "check this before commit", "write clean 
 4. **Use a fast local check loop before commit.**
    ```bash
    ruff check .
-   black --check .
+   ruff format --check .
    ```
    If formatting fails:
    ```bash
-   black .
    ruff check . --fix
+   ruff format .
    ```
 
 5. **Preserve readability while satisfying tools.**
@@ -66,12 +66,12 @@ this project", "run python lint gate", "check this before commit", "write clean 
 
 ## Gate
 
-1. Run check mode by default (Ruff check + Black check):
+1. Run check mode by default (`ruff check` + `ruff format --check`):
    ```bash
    bash clusters/07-devops/py-lint/lint-gate.sh --check
    ```
 
-2. If issues are expected and safe auto-fix is desired (Ruff fix + Black, then re-check):
+2. If issues are expected and safe auto-fix is desired (`ruff check --fix` + `ruff format`, then re-check):
    ```bash
    bash clusters/07-devops/py-lint/lint-gate.sh --fix
    ```
@@ -90,29 +90,24 @@ this project", "run python lint gate", "check this before commit", "write clean 
    add a "fix formatting" commit on top of the broken one: squash or amend before the
    PR is reviewed.
 
-Exit codes: 0 gate passed, 1 issues remain, 2 usage or dependency error (missing `ruff`
-or `black`; `.venv/bin` binaries are used as a fallback).
+Exit codes: 0 gate passed, 1 issues remain, 2 usage or dependency error (missing
+`ruff`, or `black` in a Black repo; `.venv/bin` binaries are used as a fallback).
+
+The gate uses Black instead of `ruff format` when the repo configures it (`[tool.black]`,
+a `black` hook or requirement, or `black --check` in CI), so unmigrated repos keep working.
+Black wins if both are present: remove every Black reference to migrate. It looks in
+`pyproject.toml`, `.pre-commit-config.yaml`, `requirements*.txt` and the workflows, not in
+`Pipfile`, `setup.cfg`, `tox.ini` or a `Makefile`.
 
 ## Config template
 
-`pyproject.toml` (in this directory) holds the standard `[tool.black]`, `[tool.ruff]`,
-`[tool.ruff.lint]` (rules E, W, F, I, B, C4, UP; E501 and B008 ignored), isort,
+`pyproject.toml` (in this directory) holds the standard `[tool.ruff]`,
+`[tool.ruff.format]` (Markdown excluded), `[tool.ruff.lint]` (rules E, W, F, I, B, C4, UP; E501 and B008 ignored), isort,
 per-file-ignores, pytest and coverage settings. Always read the project's own config
 first: a custom `line-length` wins over the template.
 
-`.pre-commit-config.yaml` (in this directory) runs gitleaks, file hygiene hooks, black,
-ruff, ruff-format and shellcheck with pinned revisions. Pin versions; never use `latest`.
-Minimal formatting-only form:
-```yaml
-- repo: https://github.com/psf/black
-  rev: 24.3.0
-  hooks:
-    - id: black
-- repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.3.4
-  hooks:
-    - id: ruff-format
-```
+`.pre-commit-config.yaml` (in this directory) runs gitleaks, file hygiene hooks, ruff,
+ruff-format and shellcheck with pinned revisions. Pin versions; never use `latest`.
 
 ## pylint exceptions
 
@@ -162,12 +157,11 @@ disable = ["C0114", "C0115", "C0116"]
 
 ## Gotchas
 - `--fix` is intentionally conservative; not all Ruff rules are auto-fixable.
-- Black may reflow code after Ruff fixes; the re-check is built in.
-- `black --check` exiting non-zero means files need formatting, not that black failed.
-- Blank line changes are a common black modification and are correct (PEP 8).
-- Black and `ruff format` can conflict if both manage import sort order. Use Ruff's
-  `isort` rules (`select = ["I"]`) and keep one formatter canonical; disable isort in
-  any black configuration. Respect repository defaults rather than forcing a preference.
+- The formatter may reflow code after Ruff fixes; the re-check is built in.
+- `ruff format --check` exiting 1 means files need formatting; 2 means Ruff itself failed.
+- Never run Black and `ruff format` in the same repo: they disagree on long asserts,
+  f-string contents and joined strings, so each undoes the other. `ruff format` does not
+  sort imports; use Ruff's `I` rules instead of isort.
 - pytest fixtures trigger `W0621` (redefined-outer-name): a pylint false positive.
   Disable at test-file level only, not globally.
 - `E0401` (import-error) fires for pytest itself in some configurations. Add
@@ -180,5 +174,5 @@ disable = ["C0114", "C0115", "C0116"]
 - `ci-local`: runs the whole CI workflow locally. `py-lint` is the fast Python-only gate.
 
 ## Suggested scripts
-- `lint-gate.sh` (included): unified local gate for Ruff + Black
+- `lint-gate.sh` (included): unified local lint and format gate
 - `pyproject.toml`, `.pre-commit-config.yaml`, `.pylintrc` (included): config templates

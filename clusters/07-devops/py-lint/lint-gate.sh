@@ -1,20 +1,22 @@
 #!/usr/bin/env bash
-# lint-gate.sh — Fast Python lint/format gate for Black + Ruff projects.
+# lint-gate.sh — Fast Python lint/format gate: Ruff, plus Black in repos that still use it.
 set -euo pipefail
 
 MODE="check"
 TARGET="."
 STAGED_ONLY=false
 RUFF_BIN="ruff"
-BLACK_BIN="black"
+FORMAT=()
 
 usage() {
     cat <<'EOF'
 Usage: bash lint-gate.sh [--check|--fix] [--target PATH] [--staged]
 
 Modes:
-  --check    Run validation only (default): ruff check + black --check
-  --fix      Apply safe fixes: ruff check --fix + black, then re-check
+  --check    Run validation only (default): ruff check + format check
+  --fix      Apply safe fixes: ruff check --fix + format, then re-check
+
+The formatter is ruff format, or Black if the repo configures it.
 
 Options:
   --target PATH  Directory or file to check (default: .)
@@ -68,20 +70,35 @@ require_cmd() {
     fi
 }
 
+# Does the repo that holds the target still use Black? Looks from the repo root, so
+# running from a subdirectory or on another path cannot reformat a Black repo with Ruff.
+uses_black() {
+    local dir="$TARGET" root
+    [[ "$STAGED_ONLY" == "true" ]] && dir="."
+    [[ -d "$dir" ]] || dir="$(dirname "$dir")"
+    # Git sets GIT_DIR inside hooks, which would stop it searching from $dir.
+    root="$(env -u GIT_DIR -u GIT_WORK_TREE git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || root="$dir"
+    grep -rqsE '^[^#]*(\[tool\.black|id: black(-jupyter)?[[:space:]]*$|psf/black@|black .*--check|["[:space:]]black[=<>~!;[])|^black([^[:alnum:]_-]|$)' \
+        "$root"/{pyproject.toml,.pre-commit-config.yaml,requirements,.github/workflows} "$root"/*requirements*.txt
+}
+
 resolve_tool_bins() {
     # Prefer PATH, but fall back to repo-local virtualenv binaries.
     if ! command -v ruff >/dev/null 2>&1 && [[ -x ".venv/bin/ruff" ]]; then
         RUFF_BIN=".venv/bin/ruff"
     fi
-    if ! command -v black >/dev/null 2>&1 && [[ -x ".venv/bin/black" ]]; then
-        BLACK_BIN=".venv/bin/black"
-    fi
-
     if [[ "$RUFF_BIN" == "ruff" ]]; then
         require_cmd ruff
     fi
-    if [[ "$BLACK_BIN" == "black" ]]; then
-        require_cmd black
+
+    # Ruff also formats Python code blocks in Markdown; keep to Python files.
+    FORMAT=("$RUFF_BIN" format --config 'include=["*.py", "*.pyi", "*.ipynb"]')
+    if uses_black; then
+        FORMAT=(black)
+        if ! command -v black >/dev/null 2>&1 && [[ -x ".venv/bin/black" ]]; then
+            FORMAT=(.venv/bin/black)
+        fi
+        require_cmd "${FORMAT[0]}"
     fi
 }
 
@@ -122,7 +139,7 @@ run_checks() {
         ok=1
     fi
 
-    if ! "$BLACK_BIN" --check "${targets[@]}"; then
+    if ! "${FORMAT[@]}" --check "${targets[@]}"; then
         ok=1
     fi
 
@@ -136,7 +153,7 @@ Lint guidance:
 - F401/F841: remove unused imports/variables or prefix intentional unused vars with _
 - E722: replace bare 'except:' with an explicit exception type
 - B904: inside except, use 'raise ... from exc' when re-raising context
-- Long lines/wrapping: prefer parentheses + trailing comma (Black-friendly)
+- Long lines/wrapping: prefer parentheses + trailing comma
 - Avoid broad '# noqa' and file-wide disables; keep suppressions narrow and justified
 EOF
 }
@@ -145,10 +162,10 @@ if [[ "$MODE" == "fix" ]]; then
     echo "[lint-gate] applying safe fixes"
     if [[ "$STAGED_ONLY" == "true" ]]; then
         "$RUFF_BIN" check --fix "${STAGED_PY[@]}" || true
-        "$BLACK_BIN" "${STAGED_PY[@]}" || true
+        "${FORMAT[@]}" "${STAGED_PY[@]}" || true
     else
         "$RUFF_BIN" check --fix "$TARGET" || true
-        "$BLACK_BIN" "$TARGET" || true
+        "${FORMAT[@]}" "$TARGET" || true
     fi
 fi
 

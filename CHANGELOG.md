@@ -19,6 +19,12 @@ workflow.
 - `PROJECT-WORKFLOWS.md` (replaced by the pathway tables and a short README summary).
 - `npm-lockfile-integrity`, `python-lockfile-integrity` and `npm-provenance-attestation` (replaced by `deps-integrity`).
 
+### Changed
+
+- Python formatting standard is now `ruff format` with one pinned Ruff, replacing Black, in `ci-standards`,
+  `ci-python`, `py-lint` and `publish` templates (Markdown excluded). `lint-gate.sh` still uses Black in repos that
+  configure it, and replaces the near-identical `check-ci-ready.sh`. The `py-lint` and `publish` pre-commit templates no longer run both formatters.
+
 ### Fixed
 
 - Seven scripts in `py-lint`, `tf-guardrails`, `release-readme-pin`, `deps-integrity` and `orient-branches` used bash 4 builtins and failed on macOS's bash 3.2; rewritten, with a CI gate against `mapfile`, `readarray` and `declare -A`. `release-readme-pin` scripts now skip `node_modules`.

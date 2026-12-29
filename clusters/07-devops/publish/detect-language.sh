@@ -69,16 +69,12 @@ case "$primary" in
 
   # Python linting and formatting
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.9.10
+    rev: v0.17.3
     hooks:
-      - id: ruff
+      - id: ruff-check
         args: [--fix]
       - id: ruff-format
-
-  - repo: https://github.com/psf/black
-    rev: 25.1.0
-    hooks:
-      - id: black
+        types_or: [python, pyi, jupyter]  # the hook also rewrites Markdown code blocks by default
 YAML
     ;;
   dotnet)
@@ -149,5 +145,5 @@ esac
 echo ""
 echo "NOTE: Pin hook versions explicitly. Run 'pre-commit autoupdate' to refresh."
 if [ "$py" -gt 0 ]; then
-  echo "NOTE: For Jython projects, skip ruff/black — use only gitleaks."
+  echo "NOTE: For Jython projects, skip ruff — use only gitleaks."
 fi

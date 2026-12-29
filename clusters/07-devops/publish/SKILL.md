@@ -65,19 +65,15 @@ Detect the primary language and write `.pre-commit-config.yaml`:
     - id: gitleaks
 ```
 
-**Python projects** — add `ruff` + `black`:
+**Python projects** — add `ruff` (lint and format):
 ```yaml
 - repo: https://github.com/astral-sh/ruff-pre-commit
-  rev: v0.9.10           # check https://github.com/astral-sh/ruff/releases
+  rev: v0.17.3           # check https://github.com/astral-sh/ruff/releases
   hooks:
-    - id: ruff
+    - id: ruff-check
       args: [--fix]
     - id: ruff-format
-
-- repo: https://github.com/psf/black
-  rev: 25.1.0            # check https://github.com/psf/black/releases
-  hooks:
-    - id: black
+      types_or: [python, pyi, jupyter]  # the hook also rewrites Markdown code blocks by default
 ```
 
 **.NET projects** — local hook (requires dotnet SDK):

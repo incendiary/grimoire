@@ -1,6 +1,6 @@
 ---
 name: ci-python
-description: "Generates a standard Python GitHub Actions workflow with ruff and black linting, pytest with coverage, and gitleaks secret scanning, plus variants for requirements-only and no-test repos. Use when adding CI to a Python repo, creating a GitHub Actions workflow for a Python project, or when asked to 'set up Python CI'. Jython projects skip ruff and black and keep only the secret scan."
+description: "Generates a standard Python GitHub Actions workflow with ruff linting and formatting, pytest with coverage, and gitleaks secret scanning, plus variants for requirements-only and no-test repos. Use when adding CI to a Python repo, creating a GitHub Actions workflow for a Python project, or when asked to 'set up Python CI'. Jython projects skip ruff and keep only the secret scan."
 ---
 # ci-python
 
@@ -10,7 +10,7 @@ description: "Generates a standard Python GitHub Actions workflow with ruff and 
 > **Source:** archive session (pattern detected 8x)
 
 ## Description
-Generates a standardised Python CI workflow: ruff + black lint, pytest with coverage,
+Generates a standardised Python CI workflow: ruff lint and format, pytest with coverage,
 and secret scanning. Used across htb-canvas, Slice-N-Dice, bgp_rogue, DNSResolver, and others.
 
 Invoke when: adding CI to a Python repo, or when asked to create a GitHub Actions workflow
@@ -41,9 +41,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install ruff black
+      - run: pip install ruff==0.17.3
       - run: ruff check .
-      - run: black --check .
+      - run: ruff format --check --config 'include=["*.py", "*.pyi", "*.ipynb"]' .
 
   test:
     runs-on: ubuntu-latest
@@ -73,7 +73,8 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-Adjust the version matrix and omit `codecov` if not needed.
+Bump the Ruff pin deliberately, together with the pre-commit `rev`. The `include` setting keeps
+`ruff format` off Python code blocks in Markdown. Adjust the version matrix and omit `codecov` if not needed.
 
 ## Variant selection
 
@@ -90,7 +91,7 @@ Copy the chosen template to `.github/workflows/ci.yml` in the target project.
 ## Jython exception
 
 Jython projects (e.g. Burp Suite extensions compiled against Jython) must **not** use
-ruff or black. Neither tool supports Jython-compatible Python syntax, and ruff will
+ruff. It does not support Jython-compatible Python syntax, and will
 raise `SyntaxError` on Jython-only constructs. For Jython projects:
 
 1. Skip the lint job entirely, or replace it with `pycodestyle` or a manual review note
@@ -115,12 +116,11 @@ jobs:
 ```
 
 ## Gotchas
-- `burps` (Jython Burp extension) — do not add ruff/black; use Jython-only config above
+- `burps` (Jython Burp extension) — do not add ruff; use Jython-only config above
 - Coverage upload requires `CODECOV_TOKEN` set as a GitHub Actions secret
 - Some projects use `requirements.txt` rather than `pyproject.toml` — use `ci-requirements-only.yml`
-- Pylint `too-many-locals` and unused import errors will fail CI if not pre-fixed — run `check-ci-ready.sh` locally before pushing
+- Pylint `too-many-locals` and unused import errors will fail CI if not pre-fixed — run the `py-lint` gate (`lint-gate.sh`) locally before pushing
 
 ## Suggested scripts
-- `check-ci-ready.sh` — runs ruff and black locally, mirrors the lint job exactly
 - `ci-no-tests.yml` — variant for projects without a test suite
 - `ci-requirements-only.yml` — variant for `requirements.txt`-only projects

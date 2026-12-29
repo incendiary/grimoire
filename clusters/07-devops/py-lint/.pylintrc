@@ -32,7 +32,7 @@ disable=
 #   W0621 redefined-outer-name — disable inline in each pytest test file
 
 [FORMAT]
-# Match black's default line length
+# Match the formatter's line length
 max-line-length=88
 
 # Allow longer lines in comments and docstrings (URLs etc.)

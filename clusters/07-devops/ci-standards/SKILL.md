@@ -167,7 +167,7 @@ README.md
 
 | Language | Formatter | Linter | Notes |
 |----------|-----------|--------|-------|
-| Python | `black` | `ruff` | ruff replaces flake8+isort+pyupgrade |
+| Python | `ruff format` | `ruff check` | One pinned Ruff, line length 88; replaces black+flake8+isort+pyupgrade |
 | TypeScript/JavaScript | `prettier` | `eslint` | eslint flat config (v9+) |
 | Go | `gofmt` / `goimports` | `golangci-lint` | gofmt is canonical |
 | Rust | `rustfmt` | `clippy` | Both ship with toolchain |
