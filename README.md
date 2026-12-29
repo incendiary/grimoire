@@ -1,6 +1,6 @@
 # grimoire
 
-A private library of structured skills for AI coding assistants. Each skill is a
+A library of structured skills for AI coding assistants. Each skill is a
 composable `SKILL.md` folder encoding context, constraints, and scripts for a
 recurring workflow. Skills are atomic and chainable — not monolithic prompt dumps.
 
@@ -242,4 +242,8 @@ https://github.com/incendiary/grimoire to ask.
 
 ## Note
 
-This repository is **private**.
+This repository is public. The private clusters listed above live in separate
+private repositories and are not included.
+
+Skills here support authorised security work only. They are provided as is, with
+no warranty, and you assume all responsibility for how you use them.
