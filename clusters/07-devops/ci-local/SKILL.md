@@ -11,7 +11,7 @@ description: "Runs this repo's GitHub Actions workflow steps locally before push
 > **Script:** `local-ci.sh` (name kept so existing hooks and docs keep working)
 
 ## Description
-Run your GitHub Actions workflows locally before pushing. Discovers every `.github/workflows/*.yml` with a real YAML parser, extracts each job's `run:` steps, executes them, and reports **only what actually ran** — auto-fixing failures where a known fixer exists (black, ruff) *only when the tool version matches CI's pin*. A normal run exits 0; it never breaks your shell.
+Run your GitHub Actions workflows locally before pushing. Discovers every `.github/workflows/*.yml` with a real YAML parser, extracts each job's `run:` steps, executes them, and reports **only what actually ran** — auto-fixing failures where a known fixer exists (black, ruff check, ruff format) *only when the tool version matches CI's pin*. A normal run exits 0; it never breaks your shell.
 
 > **Two hook modes, in one skill — and it never clobbers an existing hook.**
 > - `--install-hook pre-commit` → runs the **fast lint subset**, informational (never blocks a commit).
@@ -49,7 +49,7 @@ The rule that resolves it, and that everything below follows from:
    - Each job is heuristically tagged `lint`/`test`/`other` by name (for `--lint`/`--test` filtering only — never affects pass/fail).
 4. **Toolchain vs CI.** For each fixable tool the run will use (`black`/`ruff`), compare the locally-resolved version to CI's pin and print the verdict: **match** (auto-fix enabled), **mismatch** (auto-fix disabled, report-only, suggests `--sync`), **CI unpinned** (unverifiable → report-only), or **not installed**.
 5. **Execute** in file order. Every runnable step actually runs, judged by **exit code**. A job **stops at its first failed step** — later steps in that job are skipped, exactly as CI does, so stale local state can't make them look like they passed. A `command not found`-class failure (exit 127 / missing `pyenv` shim) is reported as a distinct **toolchain issue**, not a code failure.
-6. **Auto-fix — only when version-verified.** On a `black`/`ruff` failure, the fixer runs **only if** step 4 confirmed the version matches CI's pin (or `--sync` built a matched env). Otherwise it's skipped with a message. This is the guarantee that it can never corrupt correct files with the wrong formatter version.
+6. **Auto-fix — only when version-verified.** On a `black`, `ruff check` or `ruff format` failure, the fixer runs the step's own command in write mode, so its scope matches CI, but **only if** step 4 confirmed the version matches CI's pin (or `--sync` built a matched env). Otherwise it's skipped with a message. This is the guarantee that it can never corrupt correct files with the wrong formatter version.
 7. **Report.** Counts only steps actually executed; says `0 steps executed` explicitly when nothing ran.
 8. **Offer/install the hook.** If no ci-local hook exists in either slot: auto-install the **pre-push gate** (prompt when interactive, else install), *chaining* any hook already there — never clobbering. Skipped once a ci-local hook is present, and never offered when running as a hook itself (`--gate`).
 
@@ -135,6 +135,7 @@ Manual attention needed: 1 job(s)
 ## Limitations
 
 - **Auto-fix covers black/ruff and prettier/eslint only.** Other failures are reported only; fix manually.
+- **Black/Ruff are fixed only in steps that are a plain list of commands.** Steps with subshells, pipes, `;`, variables, loops, conditionals or comments are report-only, because a fix could touch files the step never checked.
 - **prettier/eslint fix only when CI runs `npm ci`** (so `package-lock.json` is CI's pin) and the job's local `node_modules` has the same version. The fix re-runs the step's own command in write mode (`--fix`, or prettier `--check` → `--write`), including through a one-line `npm run <script>`; a multi-command step or script is report-only. Not shown in the toolchain table, since `node_modules` only exists after the job's `npm ci` step runs.
 - **Version parity is only verified for black/ruff and prettier/eslint.** Other tools (pytest, mypy, etc.) run with whatever's on PATH/in the venv; the tool doesn't check their versions against CI. It never *writes* with them, so this is a reporting-accuracy caveat, not a corruption risk.
 - **Pin detection covers** inline `pip install X==Y`, `-r` requirements and `-c` constraints files, `poetry.lock` when CI runs `poetry install`, `uv.lock` when CI runs `uv sync`, and exact `==` pins in `pyproject.toml` when CI installs the project. Ranges (`^`, `~=`, `>=`) and versions baked into a container image read as "CI unpinned" → report-only, and `--sync` cannot help there.

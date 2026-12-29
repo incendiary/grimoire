@@ -49,6 +49,8 @@ jobs:
         run: bash scripts/gen-catalogue.sh --check
       - name: install-all.sh removes renamed and retired skills
         run: bash tests/test-install-renames.sh
+      - name: ci-local runs the fixer that matches the failed step
+        run: bash tests/test-ci-local-fix.sh
       - name: Lint gates pick the formatter the repo uses
         run: bash tests/test-lint-gate-formatter.sh
 

@@ -27,6 +27,12 @@ workflow.
 
 ### Fixed
 
+- `ci-local` auto-fix now runs the failed step's own Black, `ruff check` or `ruff format` command in write mode, with the
+  same paths and working directory. Previously a `ruff format --check` failure ran `ruff check --fix`, a step running
+  both tools fixed only one, and any failed step mentioning "trufflehog" ran `ruff check --fix .` on the repo. `--sync`
+  no longer enables fixes for a tool CI does not pin. Steps that are not a plain list of commands are report-only.
+- `ci-local` runs steps with `bash -e`, as GitHub does, so an early failure in a multi-command step is no longer missed
+  by the pre-push gate. `--lint` no longer picks up jobs named `trufflehog`.
 - Seven scripts in `py-lint`, `tf-guardrails`, `release-readme-pin`, `deps-integrity` and `orient-branches` used bash 4 builtins and failed on macOS's bash 3.2; rewritten, with a CI gate against `mapfile`, `readarray` and `declare -A`. `release-readme-pin` scripts now skip `node_modules`.
 - `check-roadmap-sync.sh --check` no longer fails every PR opened on a later day than the last ROADMAP regeneration (it compared the Last updated stamp against today).
 - RA-19 and RA-20 briefs: Dependabot already exists; RA-20 pins whatever versions are current.

@@ -41,7 +41,6 @@ LIST_ONLY=false
 JOB_TYPE="all"  # all, lint, test
 WORKFLOW_FILTER=""
 SYNC_REQUESTED=false  # --sync: build CI's pinned toolchain before running
-SYNC_ACTIVE=false     # set true once that ephemeral env is actually built
 GATE=false            # --gate: exit non-zero on real failures (for a blocking hook)
 STRICT=false          # --strict: toolchain gaps also fail the gate (implies --gate)
 NO_HOOK=false         # --no-hook: never offer or auto-install a hook
@@ -100,10 +99,19 @@ local_tool_version() {
 # version already equals the pin. Unpinned-in-CI or not-installed => no.
 tool_can_autofix() {
     local tool="$1" pin lv
-    [[ "$SYNC_ACTIVE" == true ]] && return 0
     pin=$(pin_for_tool "$tool"); [[ -z "$pin" ]] && return 1
     lv=$(local_tool_version "$tool"); [[ -z "$lv" ]] && return 1
     [[ "$lv" == "$pin" ]]
+}
+
+# The black / ruff check / ruff format commands a step really runs, one per
+# line, plus any `cd`, so a fix has the same scope as the check. Matches only at
+# the start of a command: "trufflehog" and "pip install ruff" are not Ruff runs.
+# Launchers and paths are dropped so the fix uses the PATH tool we verified.
+formatter_commands() {
+    printf '%s\n' "${1//\\$'\n'/ }" | tr ';&|' '\n' | sed -nE \
+        -e 's#^[[:space:]]*(cd[[:space:]].*)#\1#p' \
+        -e 's#^[[:space:]]*((uv|poetry) run |python[0-9.]* -m |[^[:space:]]*/)?(black|ruff (check|format))([[:space:]]|$)#\3 #p'
 }
 
 # Does any runnable step actually invoke this tool? (So we only report on
@@ -114,7 +122,7 @@ runnable_mentions() {
     for e in "${RUNNABLE[@]}"; do
         b="${e##*|}"
         c=$(echo "$b" | base64 -d 2>/dev/null)
-        [[ "$c" == *"$tool"* ]] && return 0
+        formatter_commands "$c" | grep -q "^$tool " && return 0
     done
     return 1
 }
@@ -125,9 +133,7 @@ print_tool_status() {
     runnable_mentions "$tool" || return 0
     pin=$(pin_for_tool "$tool")
     lv=$(local_tool_version "$tool")
-    if [[ "$SYNC_ACTIVE" == true && -n "$pin" ]]; then
-        echo -e "  ${GREEN}✓ $tool $pin${NC} — CI-matched (synced); auto-fix enabled"
-    elif [[ -z "$lv" ]]; then
+    if [[ -z "$lv" ]]; then
         echo -e "  ${YELLOW}• $tool not installed locally${NC} — its step will report a toolchain issue"
     elif [[ -z "$pin" ]]; then
         echo -e "  ${YELLOW}⚠ $tool $lv local; CI does not pin it${NC} — parity unverifiable, auto-fix disabled (report-only)"
@@ -176,7 +182,6 @@ build_sync_env() {
     for i in "${!PIN_TOOLS[@]}"; do specs+=("${PIN_TOOLS[$i]}==${PIN_VERS[$i]}"); done
     echo "  pip install ${specs[*]}"
     if pip install --quiet --upgrade "${specs[@]}" >/dev/null 2>&1; then
-        SYNC_ACTIVE=true
         echo -e "  ${GREEN}✓ CI-matched environment ready${NC} ($(command -v python3))"
         echo ""
         return 0
@@ -335,7 +340,7 @@ setup_python_env() {
 # filtering and report grouping, never to decide whether something ran).
 classify_job() {
     local job_name="$1"
-    if [[ "$job_name" =~ (lint|ruff|black|shellcheck|prettier|eslint|format|style) ]]; then
+    if [[ "$job_name" =~ (lint|(^|[^t])ruff|black|shellcheck|prettier|eslint|format|style) ]]; then
         echo "lint"
     elif [[ "$job_name" =~ (test|pytest|jest|vitest|build|spec) ]]; then
         echo "test"
@@ -497,33 +502,42 @@ PYEOF
 # version already equals the pin). Auto-fixing with an unverified version can
 # silently apply a formatting style CI doesn't want and corrupt correct files.
 attempt_fix() {
-    local job_name="$1" command="$2" tool=""
-    [[ "$command" == *black* ]] && tool="black"
-    [[ "$command" == *ruff*  ]] && tool="ruff"
-    [[ -z "$tool" ]] && { attempt_js_fix "$job_name" "$command"; return; }
+    local job_name="$1" command="$2" line tool tools="" fix="" body
+    while IFS= read -r line; do
+        tool="${line%% *}"
+        if [[ "$tool" == "cd" ]]; then
+            fix+="$line || exit 1"$'\n'
+            continue
+        fi
+        if ! tool_can_autofix "$tool"; then
+            echo -e "  ${YELLOW}Auto-fix skipped ($tool): version not verified against CI's pin — report-only.${NC}"
+            echo -e "  ${YELLOW}  Re-run with --sync to build CI's pinned toolchain and enable fixes.${NC}"
+            return 1
+        fi
+        [[ "$line" == "ruff check "* ]] && line="ruff check --fix ${line#ruff check }"
+        fix+=$(echo "$line" | sed -E 's/ --(check|diff|no-fix)//g')$'\n'
+        [[ "$tools" == *"$tool"* ]] || tools="${tools:+$tools, }$tool"
+    done < <(formatter_commands "$command")
+    [[ -z "$tools" ]] && { attempt_js_fix "$job_name" "$command"; return; }
 
-    if ! tool_can_autofix "$tool"; then
-        echo -e "  ${YELLOW}Auto-fix skipped ($tool): version not verified against CI's pin — report-only.${NC}"
-        echo -e "  ${YELLOW}  Re-run with --sync to build CI's pinned toolchain and enable fixes.${NC}"
+    # Extraction is textual, so refuse anything where the text and what the shell
+    # runs can differ: subshells, loops, conditionals, comments, variables, heredocs.
+    # Simple quoted strings are fine.
+    body="${command//\\$'\n'/ }"; body="${body// || exit 1/}"; body="${body//&&/}"
+    body=$(echo "$body" | sed -E "s/'[^';&|\$\`]*'//g; s/\"[^\";&|\$\`]*\"//g")
+    if [[ "$body" =~ [^[:alnum:][:space:]_./,=:@%+*~-] ||
+          "$body" =~ (^|[[:space:]])(pushd|if|for|while|until|case)[[:space:]] ]]; then
+        echo -e "  ${YELLOW}Auto-fix skipped ($tools): step is not a list of plain commands.${NC}"
         return 1
     fi
 
-    if [[ "$tool" == "black" ]]; then
-        echo "  Attempting auto-fix with black ($(command -v black), CI-matched)..."
-        if black . >/dev/null 2>&1 && eval "$command" >/dev/null 2>&1; then
-            echo -e "  ${GREEN}✓ Black auto-fixed files${NC}"
-            FIXED_JOBS+=("$job_name (black)")
-            PASSED_JOBS+=("$job_name")
-            return 0
-        fi
-    else
-        echo "  Attempting auto-fix with ruff ($(command -v ruff), CI-matched)..."
-        if ruff check --fix . >/dev/null 2>&1 && eval "$command" >/dev/null 2>&1; then
-            echo -e "  ${GREEN}✓ Ruff auto-fixed issues${NC}"
-            FIXED_JOBS+=("$job_name (ruff)")
-            PASSED_JOBS+=("$job_name")
-            return 0
-        fi
+    echo "  Attempting auto-fix with $tools (CI-matched)..."
+    (eval "$fix") >/dev/null 2>&1
+    if bash -ec "$command" >/dev/null 2>&1; then
+        echo -e "  ${GREEN}✓ $tools auto-fixed files${NC}"
+        FIXED_JOBS+=("$job_name ($tools)")
+        PASSED_JOBS+=("$job_name")
+        return 0
     fi
     return 1
 }
@@ -584,7 +598,7 @@ run_job() {
     RAN_ANY=true
 
     local output exit_code=0
-    output=$(eval "$command" 2>&1) || exit_code=$?
+    output=$(bash -ec "$command" 2>&1) || exit_code=$?  # -e, as GitHub runs steps
 
     if [[ $exit_code -eq 0 ]]; then
         echo -e "${GREEN}✓ PASS${NC}"
