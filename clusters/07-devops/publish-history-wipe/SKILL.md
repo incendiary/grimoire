@@ -39,7 +39,7 @@ If a secret turns up, stop and have the owner rotate it: a wipe does not un-leak
 ```bash
 R=<owner>/<repo>
 git clone "git@github.com:${R:?}.git" && cd <repo>
-gitleaks dir . && git grep -nIiE '<corp-name>|<internal-hostname>|<personal-email>'
+gitleaks dir . -c <(printf '[extend]\nuseDefault = true\n') && git grep -nIiE '<corp-name>|<internal-hostname>|<personal-email>'
 
 bash <skill-dir>/capture-releases.sh "${R:?}"      # writes releases-backup.json, without attached files
 git tag -l > tags-backup.txt
@@ -70,10 +70,15 @@ and detaches its forks, which stay public. Do not go on until the check prints `
 gh repo edit "${R:?}" --visibility private --accept-visibility-change-consequences   # only if public
 gh repo view "${R:?}" --json visibility --jq .visibility
 ```
+Run this as one command. If the new repo was not created, the old name still redirects to the
+old repo, so the push goes ahead only when the repo ID has changed:
 ```bash
-gh repo rename <repo>-old -R "${R:?}" --yes
-gh repo create "${R:?}" --private --description "<description>"
-git push "git@github.com:${R:?}.git" "${NEW:?}:refs/heads/main"
+OLD_ID=$(gh api "repos/${R:?}" --jq .id) &&
+  gh repo rename <repo>-old -R "$R" --yes &&
+  gh repo create "$R" --private --description "<description>" &&
+  NEW_ID=$(gh api "repos/$R" --jq .id) && [ "$NEW_ID" != "$OLD_ID" ] &&
+  git push "git@github.com:$R.git" "${NEW:?}:refs/heads/main" ||
+  echo "STOP: a step failed, or $R is still the old repo"
 ```
 Restore topics, variables and secrets, then **verify while it is still private**:
 ```bash
@@ -81,7 +86,8 @@ git ls-remote "git@github.com:$R.git"              # HEAD and refs/heads/main on
 gh api "repos/$R/commits" --paginate --jq '.[].commit | .author.email, .committer.email' | sort -u
 gh run list -R "$R" --limit 5                      # CI green on every matrix leg
 ```
-Work from a new clone afterwards: the old one still tracks the old history.
+Work from a new clone afterwards: the old one still tracks the old history. The new clone does not
+inherit the identity, so repeat both `git config` lines from step 3 in it before committing.
 
 Keep `<repo>-old` private. Until it is deleted, the content can be recovered. **Deleting it
 needs a separate, explicit yes**, given after the new repo is verified.
@@ -94,7 +100,10 @@ Delete old branches and tags on the remote too, or they keep the old history ali
 
 ### 5. Afterwards
 Recreate only the issues and releases still wanted. `recreate-releases.sh` recreates every
-captured release, but old tags would all point at the new commit, so skip superseded ones.
+captured release, but old tags would all point at the new commit, so delete superseded ones from
+`releases-backup.json` first. Push the tags before running it: it refuses a release whose tag is missing.
+After a cleaned history, pass filter-repo's map (`edit.git/filter-repo/commit-map`) as the second
+argument to keep commit links working. Without it they become plain text, as old PR links always do.
 Then return to `publish` step 4.
 
 ## Archived repo handling
@@ -119,4 +128,4 @@ check that your token has the `repo` and `admin:org` scopes.
 
 ## Suggested scripts
 - `capture-releases.sh` — dumps all releases to JSON before wipe
-- `recreate-releases.sh` — reads JSON and calls `gh release create` for each entry, skipping any that already exist
+- `recreate-releases.sh` — reads JSON and calls `gh release create` for each entry, skipping any that already exist, removing dead links and setting the latest release

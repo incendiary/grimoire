@@ -28,9 +28,10 @@ echo "Capturing releases for $REPO ..."
 
 # `gh release list --json` has no body field, so read the API directly.
 # Write to a temp file first, so a failed call cannot overwrite an earlier backup.
-if ! gh api "repos/$REPO/releases" --paginate \
+if ! LATEST=$(gh release list --repo "$REPO" --limit 1000 --json tagName,isLatest --jq '.[] | select(.isLatest).tagName') ||
+    ! gh api "repos/$REPO/releases" --paginate \
     --jq '.[] | {tagName: .tag_name, name, body, isDraft: .draft, isPrerelease: .prerelease, publishedAt: .published_at}' \
-    | jq -s . > releases-backup.json.tmp; then
+    | jq -s --arg latest "$LATEST" 'map(.isLatest = (.tagName == $latest))' > releases-backup.json.tmp; then
     rm -f releases-backup.json.tmp
     echo "ERROR: could not read releases for $REPO. No backup written."
     exit 1

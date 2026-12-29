@@ -39,7 +39,8 @@ echo ""
 if command -v gitleaks > /dev/null 2>&1; then
   echo "--- gitleaks scan (full history) ---"
   leak_rc=0
-  gitleaks detect --source . --log-opts="--all" --no-banner --no-color -v --redact --exit-code 2 || leak_rc=$?
+  # Default rules only: the repo's own .gitleaks.toml could load no rules or allow everything.
+  gitleaks detect --source . --config <(printf '[extend]\nuseDefault = true\n') --log-opts="--all" --no-banner --no-color -v --redact --exit-code 2 || leak_rc=$?
   echo ""
   case "$leak_rc" in
     0) echo "  CLEAN: gitleaks found no secrets in history." ;;

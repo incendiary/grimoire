@@ -34,7 +34,7 @@ another, and "prepare this for release" is a yes to none of them.
 
 ## Context needed
 - Whether the repo has meaningful commit history worth preserving
-- Result of a `gitleaks detect --source . --no-git` scan on the working tree
+- Result of the `gitleaks dir` scan in step 4 on the working tree
 - Target audience (portfolio / professional / open-source)
 - Primary language(s) — used to select pre-commit hooks
 
@@ -85,7 +85,7 @@ If a personal email was found, stop it recurring before making any new commit:
   addresses private" and "Block command line pushes that expose my email". Ask the owner to
   confirm both. `gh api user --jq .email` returning `null` only shows that the profile lists
   no public email.
-- Set the noreply identity for this repo only:
+- Set the noreply identity for this repo only, and again in every new clone, which does not inherit it:
   ```bash
   git config user.email "$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')"
   ```
@@ -161,7 +161,12 @@ Run `pre-commit autoupdate` before publishing to refresh pinned versions.
 
 ### 4. Pre-flight
 All of it passes before the gate, on the exact commit to be published:
-- **Secrets:** `gitleaks dir .` and `gitleaks git .` are clean, and CI scans full history (`fetch-depth: 0`).
+- **Secrets:** both scans below are clean, and CI scans full history (`fetch-depth: 0`). They use the default
+  rules, because the repo's own `.gitleaks.toml` could load none or allow everything. Check by hand any hit that file allows.
+  ```bash
+  gitleaks dir . -c <(printf '[extend]\nuseDefault = true\n')
+  gitleaks git . -c <(printf '[extend]\nuseDefault = true\n')
+  ```
 - **Hygiene:** no hardcoded hostnames, IPs or IDs; per-user values come from flags or environment variables.
 - **`.gitignore`** covers `*.log`, `.env*`, `*.tar.gz`, `config.local.*`, `proposed-skills/`.
 - **Licence:** a `LICENSE` file and a matching README section, per "Licence standard" below.
@@ -308,11 +313,15 @@ Report first and change nothing. There is no gate left to protect, so the order 
 | Accept it | Nothing | Nothing. Fair for a personal address, less so for an employer's or client's |
 | Surgical edit | Chosen emails or strings from branches and tags. **Not** from `refs/pull/*`, which only GitHub Support can remove, and may decline to | Every later commit SHA changes and tags move; PRs, issues and stars stay |
 | Fresh repo (`publish-history-wipe`) | Everything, once the old repo is private or deleted | PRs, issues, releases and stars |
-| New repo, cleaned history | The same, but keeps the edited commits, branches and tags. Suits data stuck in `refs/pull/*` when the history is worth keeping | PRs, issues, stars and forks. Releases must be recreated |
+| New repo, cleaned history | The same, but keeps the edited commits on `main` and the tags. Suits data stuck in `refs/pull/*` when the history is worth keeping | PRs, issues, stars and forks. Releases must be recreated |
 
 For the last option, do steps 1 and 2 of the surgical edit, then `publish-history-wipe` steps 1, 2
-and 4A. In 4A, push from `edit.git` with the two refspecs in step 3 below instead of `$NEW`, and
-expect those branches and tags when you verify.
+and 4A. In 4A, push from `edit.git` with `refs/heads/main:refs/heads/main 'refs/tags/*:refs/tags/*'`
+instead of `$NEW`, and expect only those refs when you verify. Do not push `refs/heads/*`: it brings bot branches along.
+
+If the repo uses release-please, it must not run before the releases exist. Put
+`gh api -X PUT "repos/$R/actions/permissions" -F enabled=false &&` just before the push, recreate the
+releases, then set `enabled=true` with `-f allowed_actions=all`, start CI and check it.
 
 ### Surgical edit
 **1. Freeze.** Merge or close every open PR and stop all pushes before cloning. The push in
@@ -364,7 +373,7 @@ diff <(jq -S . "$W/protection-before.json") <(jq -S . "$W/protection-after.json"
 
 If the last line does not print `protection restored`, fix the protection by hand before anything else.
 
-Everyone re-clones: a merge from an old clone brings the old history back.
+Everyone re-clones and sets the noreply identity again (step 2): a merge from an old clone brings the old history back.
 
 To check several repos, repeat per repo and report one table. Never batch the fixes.
 
