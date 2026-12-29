@@ -1,5 +1,9 @@
 title = "grimoire gitleaks config"
 
+# Without this, a custom config loads no rules and every scan passes.
+[extend]
+useDefault = true
+
 [allowlist]
   paths = [
     '''.secrets\.baseline''',

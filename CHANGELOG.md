@@ -27,6 +27,7 @@ workflow.
 
 ### Fixed
 
+- `.gitleaks.toml` loaded no detection rules, so the pre-commit hook and CI scan passed whatever was committed. It now extends the default rules.
 - `publish`: `audit_history.sh` exited silently on repos with a long history (SIGPIPE from `head` under `pipefail`). It now shows redacted findings, tells a gitleaks failure from a leak, and explains an empty repo.
 - `publish-history-wipe`: `capture-releases.sh` asked `gh release list` for a `body` field it does not have, so it failed before every wipe; it now reads the releases API, and a failed call no longer overwrites an earlier backup. The documented commit command combined `-m` and `-c`, which git rejects.
 - `ci-local` auto-fix now runs the failed step's own Black, `ruff check` or `ruff format` command in write mode, with the
