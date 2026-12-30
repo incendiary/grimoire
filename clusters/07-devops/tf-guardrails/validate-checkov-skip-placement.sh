@@ -43,7 +43,7 @@ while IFS= read -r tf_file; do
 
         # Check if this line opens a resource or module block (depth 0 → 1)
         if [[ "$block_depth" -eq 0 ]]; then
-            if echo "$line" | grep -qE '^\s*(resource|module)\s+'; then
+            if grep -qE '^\s*(resource|module)\s+' <<< "$line"; then
                 in_block=true
             fi
         fi
@@ -55,7 +55,7 @@ while IFS= read -r tf_file; do
         fi
 
         # Check for checkov:skip on this line
-        if echo "$line" | grep -qiE '#\s*checkov\s*:\s*skip'; then
+        if grep -qiE '#\s*checkov\s*:\s*skip' <<< "$line"; then
             TOTAL=$((TOTAL + 1))
             if $in_block; then
                 VALID=$((VALID + 1))

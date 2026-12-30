@@ -58,7 +58,7 @@ echo "--- BINARY / MEDIA / ARCHIVE ---"
 while IFS= read -r -d '' file; do
   ext="${file##*.}"
   ext_lower=$(echo "$ext" | tr '[:upper:]' '[:lower:]')
-  if echo "$ext_lower" | grep -qE "^($BINARY_EXT|$MEDIA_EXT|$ARCHIVE_EXT)$"; then
+  if grep -qE "^($BINARY_EXT|$MEDIA_EXT|$ARCHIVE_EXT)$" <<< "$ext_lower"; then
     size=$(stat -f%z "$file" 2>/dev/null || stat -c%s "$file" 2>/dev/null)
     size_kb=$(( size / 1024 ))
     echo "  BIN    ${size_kb} KB  $file"

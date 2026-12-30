@@ -144,7 +144,7 @@ for branch in "${ALL_BRANCHES[@]}"; do
         )
         git merge --abort 2>/dev/null || true
 
-        if echo "${conflict_check}" | grep -qi "conflict"; then
+        if grep -qi "conflict" <<< "${conflict_check}"; then
             CONFLICT+=("${branch}|${ahead}")
             printf "  [CONFLICT]   %s — %d commit(s) — MERGE CONFLICT DETECTED\n" "${branch}" "${ahead}"
             continue

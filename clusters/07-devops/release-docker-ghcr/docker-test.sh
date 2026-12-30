@@ -125,7 +125,7 @@ if ! $NO_GPU && ! $COMPOSE_ONLY; then
     GPU_TAG="${IMAGE}:${VERSION}-gpu"
 
     # Check if GPU runtime is available on this host
-    if ! docker info 2>/dev/null | grep -q "nvidia"; then
+    if ! grep -q "nvidia" <<< "$(docker info 2>/dev/null)"; then
         if ! $GPU_ONLY; then
             echo "--- GPU test ---"
             echo "  [SKIP] nvidia-container-toolkit not detected on host"
@@ -187,7 +187,7 @@ if ! $GPU_ONLY; then
 
         # Check if --wait is supported (compose v2.1+)
         WAIT_FLAG=""
-        if docker compose up --help 2>&1 | grep -q -- "--wait"; then
+        if grep -q -- "--wait" <<< "$(docker compose up --help 2>&1)"; then
             WAIT_FLAG="--wait"
         fi
 
@@ -202,10 +202,10 @@ if ! $GPU_ONLY; then
 
             SERVICE_FAIL=false
             while IFS= read -r svc_line; do
-                if echo "$svc_line" | grep -qiE "(exit|error|stop|dead)"; then
+                if grep -qiE "(exit|error|stop|dead)" <<< "$svc_line"; then
                     echo "  [FAIL] Service issue: $svc_line"
                     SERVICE_FAIL=true
-                elif echo "$svc_line" | grep -qiE "(running|healthy|started)"; then
+                elif grep -qiE "(running|healthy|started)" <<< "$svc_line"; then
                     SVC_NAME=$(echo "$svc_line" | awk '{print $1}')
                     echo "  [PASS] $SVC_NAME: running/healthy"
                 fi

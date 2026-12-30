@@ -116,11 +116,11 @@ MISSING=0
 INVALID=0
 
 while IFS= read -r line; do
-    if echo "$line" | grep -q "verified registry signatures"; then
+    if grep -q "verified registry signatures" <<< "$line"; then
         VERIFIED=$(echo "$line" | grep -o '[0-9]*' | head -1)
-    elif echo "$line" | grep -q "missing registry signatures"; then
+    elif grep -q "missing registry signatures" <<< "$line"; then
         MISSING=$(echo "$line" | grep -o '[0-9]*' | head -1)
-    elif echo "$line" | grep -q "invalid registry signatures"; then
+    elif grep -q "invalid registry signatures" <<< "$line"; then
         INVALID=$(echo "$line" | grep -o '[0-9]*' | head -1)
     fi
 done <<< "$AUDIT_OUTPUT"

@@ -65,24 +65,24 @@ for readme in "${READMES[@]}"; do
 
     while IFS= read -r line; do
         # Check for @main or @master
-        if echo "$line" | grep -qE '@(main|master)\b'; then
+        if grep -qE '@(main|master)\b' <<< "$line"; then
             STALE_LINES+="  $line"$'\n'
             continue
         fi
         # Check for @vX.Y.Z that doesn't match current version
-        if echo "$line" | grep -qE '@v[0-9]+\.[0-9]+\.[0-9]+'; then
-            if ! echo "$line" | grep -qF "@${VERSION}"; then
+        if grep -qE '@v[0-9]+\.[0-9]+\.[0-9]+' <<< "$line"; then
+            if ! grep -qF "@${VERSION}" <<< "$line"; then
                 STALE_LINES+="  $line"$'\n'
             fi
         fi
         # Check for 'clone -b main/master' or 'checkout main/master'
-        if echo "$line" | grep -qE '(-b|checkout) (main|master)\b'; then
+        if grep -qE '(-b|checkout) (main|master)\b' <<< "$line"; then
             STALE_LINES+="  $line"$'\n'
             continue
         fi
         # Check for 'clone -b vX.Y.Z' or 'checkout vX.Y.Z' that doesn't match
-        if echo "$line" | grep -qE '(-b|checkout) v[0-9]+\.[0-9]+\.[0-9]+'; then
-            if ! echo "$line" | grep -qF "${VERSION}"; then
+        if grep -qE '(-b|checkout) v[0-9]+\.[0-9]+\.[0-9]+' <<< "$line"; then
+            if ! grep -qF "${VERSION}" <<< "$line"; then
                 STALE_LINES+="  $line"$'\n'
             fi
         fi

@@ -57,9 +57,9 @@ case "$PROTOCOL" in
 
         # Test SSH — GitHub returns exit code 1 even on success ("Hi user!")
         SSH_OUT=$(ssh -T -o ConnectTimeout=5 -o BatchMode=yes "git@${SSH_HOST}" 2>&1 || true)
-        if echo "$SSH_OUT" | grep -qiE 'successfully authenticated|hi '; then
+        if grep -qiE 'successfully authenticated|hi ' <<< "$SSH_OUT"; then
             echo "  [PASS] SSH auth OK: $SSH_OUT"
-        elif echo "$SSH_OUT" | grep -qi 'permission denied\|publickey'; then
+        elif grep -qi 'permission denied\|publickey' <<< "$SSH_OUT"; then
             echo "  [FAIL] SSH auth failed: $SSH_OUT"
             echo ""
             echo "  Fix options:"

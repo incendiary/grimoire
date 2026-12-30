@@ -171,7 +171,7 @@ if len(missing) > 20:
 PYEOF
 )
 
-            if echo "$PIPENV_REPORT" | grep -q "^ERROR="; then
+            if grep -q "^ERROR=" <<< "$PIPENV_REPORT"; then
                 fail "Could not parse Pipfile.lock — file may be malformed"
             else
                 TOTAL=$(echo "$PIPENV_REPORT" | grep "^TOTAL=" | cut -d= -f2)
@@ -392,11 +392,11 @@ else
         if grep -q "pip install" "$f" 2>/dev/null; then
             # Check if any pip install line lacks --require-hashes
             while IFS= read -r line; do
-                if echo "$line" | grep -q "pip install" && \
-                   ! echo "$line" | grep -q "\-\-require-hashes" && \
-                   ! echo "$line" | grep -q "pip install pip" && \
-                   ! echo "$line" | grep -q "pip install pip-" && \
-                   ! echo "$line" | grep -q "pip install --upgrade pip"; then
+                if grep -q "pip install" <<< "$line" && \
+                   ! grep -q "\-\-require-hashes" <<< "$line" && \
+                   ! grep -q "pip install pip" <<< "$line" && \
+                   ! grep -q "pip install pip-" <<< "$line" && \
+                   ! grep -q "pip install --upgrade pip" <<< "$line"; then
                     BARE_PIP_FILES+=("$f")
                     break
                 fi
@@ -406,9 +406,9 @@ else
         # Check for uv sync without --frozen or --locked
         if grep -q "uv sync" "$f" 2>/dev/null; then
             while IFS= read -r line; do
-                if echo "$line" | grep -q "uv sync" && \
-                   ! echo "$line" | grep -q "\-\-frozen" && \
-                   ! echo "$line" | grep -q "\-\-locked"; then
+                if grep -q "uv sync" <<< "$line" && \
+                   ! grep -q "\-\-frozen" <<< "$line" && \
+                   ! grep -q "\-\-locked" <<< "$line"; then
                     UV_NO_FROZEN_FILES+=("$f")
                     break
                 fi

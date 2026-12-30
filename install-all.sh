@@ -92,17 +92,17 @@ for skill_path in "${cluster_root}"/*/*; do
     if [[ -d "${dest}" ]]; then
         if [[ "${UPDATE_MODE}" == "true" ]]; then
             backup_skill_dir "${skill_name}" "${dest}"
-            cp -r "${skill_path}" "${dest}"
+            cp -R "${skill_path}" "${dest}"
             updated+=("${skill_name}")
         elif [[ "${FORCE_MODE}" == "true" ]]; then
             rm -rf "${dest}"
-            cp -r "${skill_path}" "${dest}"
+            cp -R "${skill_path}" "${dest}"
             forced+=("${skill_name}")
         else
             skipped+=("${skill_name}")
         fi
     else
-        cp -r "${skill_path}" "${dest}"
+        cp -R "${skill_path}" "${dest}"
         installed+=("${skill_name}")
     fi
 done
