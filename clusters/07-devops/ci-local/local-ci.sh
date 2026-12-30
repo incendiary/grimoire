@@ -373,7 +373,10 @@ tmpfile, wf_filter = sys.argv[1], sys.argv[2]
 CI_ONLY = [
     (re.compile(r'\$\{\{'),               'uses a GitHub Actions ${{ }} context'),
     (re.compile(r'\bsecrets\.'),          'references secrets.'),
-    (re.compile(r'\bgh\s+release\b'),     'creates/edits a GitHub release'),
+    # Any gh or git push: locally these would act on the real repo with the user's own login.
+    (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
+    (re.compile(r'\bgit\b(?:\\\n|[^\n;|&])*\bpush\b'),
+                                          'pushes with git'),
     (re.compile(r'GITHUB_OUTPUT|GITHUB_ENV|GITHUB_STEP_SUMMARY'),
                                           'writes a CI-only GITHUB_* file'),
     (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),

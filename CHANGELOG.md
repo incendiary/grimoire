@@ -40,6 +40,8 @@ workflow.
   by the pre-push gate. `--lint` no longer picks up jobs named `trufflehog`.
 - `ci-local --gate` (the pre-push hook) now blocks when an auto-fix changed files, names them, and asks you to commit and
   push again. Previously the push went ahead with the unformatted commit.
+- `ci-local` never runs a step that calls `gh` or `git push`. Only `gh release` was skipped before, so a local run or the
+  pre-push hook could open or comment on issues in the real repo.
 - `ci-local` lists and counts `uses:` steps and reusable workflows as CI-only and unverified, except `actions/checkout`
   and `setup-*`. Previously they were left out of the report. A missing PyYAML now prints the virtual environment command.
 - Seven scripts in `py-lint`, `tf-guardrails`, `release-readme-pin`, `deps-integrity` and `orient-branches` used bash 4 builtins and failed on macOS's bash 3.2; rewritten, with a CI gate against `mapfile`, `readarray` and `declare -A`. `release-readme-pin` scripts now skip `node_modules`.

@@ -44,7 +44,7 @@ The rule that resolves it, and that everything below follows from:
 1. **Activate the project's venv.** `venv/`/`.venv/` at the repo root is activated first (never the caller's global PATH). If absent, a warning prints and checks run against PATH tools as-is.
 2. **Discover.** Parse every `.github/workflows/*.yml`/`*.yaml` with `python3` + PyYAML. Honour each step's effective `working-directory` (step → job `defaults.run` → workflow `defaults.run`). Also parse the versions CI **pins** for its tools (from `pip install X==Y` steps and `-r requirements*.txt` files).
 3. **Classify.**
-   - **CI-only → skipped, never run**, with a printed reason: `${{ }}` contexts, `secrets.`, `gh release`, `$GITHUB_OUTPUT`/`$GITHUB_ENV`/`$GITHUB_STEP_SUMMARY`, or OS package installs (`sudo`/`apt-get`/`yum install`/`apk add`).
+   - **CI-only → skipped, never run**, with a printed reason: `${{ }}` contexts, `secrets.`, any `gh` command, `git push`, `$GITHUB_OUTPUT`/`$GITHUB_ENV`/`$GITHUB_STEP_SUMMARY`, or OS package installs (`sudo`/`apt-get`/`yum install`/`apk add`).
    - **`uses:` steps and reusable workflows → skipped and counted as CI-only**, so a gitleaks or trufflehog action shows up as unverified. `actions/checkout` and `setup-*` actions are left out because they check nothing.
    - Everything else is **runnable**.
    - Each job is heuristically tagged `lint`/`test`/`other` by name (for `--lint`/`--test` filtering only — never affects pass/fail).

@@ -23,6 +23,7 @@ esac
 echo "$(basename "$PWD"): $tool $*" >> "$LOG"
 STUB
 cp "${TMP}/bin/ruff" "${TMP}/bin/black"
+cp "${TMP}/bin/pip" "${TMP}/bin/gh"
 chmod +x "${TMP}/bin/"*
 
 failed=0
@@ -66,6 +67,14 @@ check "comment"             ""                           "${PINNED}" $'# off; bl
 check "text in a string"    ""                           "${PINNED}" 'black --check src || { echo "try; black . ; then commit"; exit 1; }'
 check "multi-line string"   ""                           "${PINNED}" $'black --check src\necho "\nblack legacy\n"'
 check "variable"            ""                           "${PINNED}" $'SRC=sub\nblack --check $SRC'
+
+# These would act on the real repo with the user's own login. The ruff call shows whether the step ran.
+check "gh issue create"     ""                           "${PINNED}" $'gh issue create --title x || true\nruff format .'
+check "gh in a substitution" ""                          "${PINNED}" $'n=$(gh issue list || true)\nruff format .'
+check "gh with flags first" ""                           "${PINNED}" $'gh -R o/r pr comment 1 || true\nruff format .'
+check "gh continuation"     ""                           "${PINNED}" $'gh \\\n  issue create || true\nruff format .'
+check "git push"            ""                           "${PINNED}" $'git -C . push origin HEAD || true\nruff format .'
+check "other steps still run" "repo: ruff format ."      "${PINNED}" $'echo "high enough"; git status || true\nruff format .'
 
 # gate NAME EXPECTED_WRITES STEP — the pre-push gate must fail, because GitHub (bash -e) would.
 gate() {
