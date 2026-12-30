@@ -35,6 +35,7 @@ Set the variables again in every new shell: agent shells do not keep them betwee
 
 ### 1. Scan and capture
 If a secret turns up, stop and have the owner rotate it: a wipe does not un-leak it.
+The new commit publishes every file, so apply the contact address rule in `publish` step 0 first.
 
 ```bash
 R=<owner>/<repo>

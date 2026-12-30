@@ -54,7 +54,15 @@ bash <skill-dir>/audit_history.sh .   # secrets, commit count, every identity in
 P='<surname>|<employer>|<email-domain>|<internal-host>|<device-id>|/Users/[a-z]+|/home/[a-z]+'
 git grep -nIiE "$P"
 git log -p -m --all | grep -niE "$P"
+
+# Every email address in files, diffs and commit messages
+{ git grep -hIoiE '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'
+  git log -p -m --all | grep -aoiE '[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}'; } | sort | uniq -c | sort -rn
 ```
+
+**Contact address:** where a public file needs a contact email, use only the owner's approved
+public address, from their private `CLAUDE.md`. If none is set, use a GitHub issue. **Stop** on
+any other personal address in files, commits or tags. Commits always use the GitHub noreply address.
 
 PR and issue text, and Actions logs, also become public with the repo. Skim them for the
 same strings if history is being kept.
@@ -186,7 +194,7 @@ reuse the code, so do not leave it out by accident.
    headers, vendored directories). If there is any, stop and ask: its terms may rule out the default.
 2. Copy `LICENSE` and the README "Licence" section from https://github.com/incendiary/grimoire.
    Change the year and URL in the `Required Notice` line, and the README's issue link.
-3. Use a GitHub issue as the commercial contact. Keep email addresses out of `LICENSE`.
+3. For the commercial contact, follow the contact address rule in step 0.
 4. Show the owner the choice and get a yes. Copies already released keep the terms they came with.
 
 | Alternative | Choose it when |

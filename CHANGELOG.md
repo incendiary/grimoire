@@ -21,6 +21,7 @@ workflow.
 
 ### Changed
 
+- `publish`, `publish-readme` and `publish-history-wipe` list every email address before publication, and allow only the owner's approved public contact address.
 - Python formatting standard is now `ruff format` with one pinned Ruff, replacing Black, in `ci-standards`,
   `ci-python`, `py-lint` and `publish` templates (Markdown excluded). `lint-gate.sh` still uses Black in repos that
   configure it, and replaces the near-identical `check-ci-ready.sh`. The `py-lint` and `publish` pre-commit templates no longer run both formatters.

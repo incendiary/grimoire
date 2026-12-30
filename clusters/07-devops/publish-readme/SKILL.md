@@ -78,6 +78,7 @@ phrases: "write a README for this", "generate the README", "this repo needs docs
 - Empty stubs (repos with only a README placeholder and no real code) get a minimal
   README: name, one-sentence intent, "work in progress" status note. Do not fabricate
   a feature list.
+- A contact email in the README must be the owner's approved public address; otherwise link to GitHub issues. See the contact address rule in `publish`.
 - All security tools get the disclaimer. This includes PoC research tools and BOF templates.
 
 ## Suggested scripts
