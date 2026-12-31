@@ -72,10 +72,16 @@ the release PR whenever you're ready to ship what's queued.
 `CHANGELOG.md` in the same PR as the change, same as before; release-please only owns
 `VERSION` + the tag + the GitHub Release.
 
-**Auth:** uses GitHub's built-in token, so there is no secret to keep. PRs opened with it do not
-start their own checks, so `release-please.yml` starts `validate.yml` on the release branch. This
-needs the repo setting "Allow GitHub Actions to create and approve pull requests". If the release
-PR shows no checks, run `validate.yml` by hand as described below.
+**Auth:** uses GitHub's built-in token, so there is no secret to keep. This needs the repo
+setting "Allow GitHub Actions to create and approve pull requests". GitHub holds the release PR's
+checks until a maintainer approves them: use the button on the PR, or
+
+```bash
+gh run list --repo incendiary/grimoire --branch release-please--branches--main --event pull_request --limit 1
+gh api -X POST repos/incendiary/grimoire/actions/runs/<run-id>/approve
+```
+
+Checks started with `gh workflow run` do not count towards merging the PR.
 
 ---
 
