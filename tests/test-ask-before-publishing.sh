@@ -83,4 +83,10 @@ assert "adds the workflow" git cat-file -e origin/chore/secret-scanning:.github/
 assert "commits with the noreply address" test "$(git log -1 --format=%ae%ce origin/chore/secret-scanning)" = \
     "1+me@users.noreply.github.com1+me@users.noreply.github.com"
 
+# --- publish ---
+echo "-----BEGIN RSA PRIVATE"" KEY-----" > key
+git add key; git commit -qm key; git rm -q key; git commit -qm "remove key"
+bash "${DEVOPS}/publish/audit_history.sh" . > "${TMP}/out" 2>&1
+assert "audit without gitleaks finds a private key in history" grep -q 'HIT: .*PRIVATE KEY' "${TMP}/out"
+
 exit "${failed}"
