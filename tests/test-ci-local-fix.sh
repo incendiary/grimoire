@@ -74,7 +74,38 @@ check "gh in a substitution" ""                          "${PINNED}" $'n=$(gh is
 check "gh with flags first" ""                           "${PINNED}" $'gh -R o/r pr comment 1 || true\nruff format .'
 check "gh continuation"     ""                           "${PINNED}" $'gh \\\n  issue create || true\nruff format .'
 check "git push"            ""                           "${PINNED}" $'git -C . push origin HEAD || true\nruff format .'
+for cmd in "npm publish" "twine upload dist/*" "docker push x/y" "docker buildx build --push ." "terraform apply -auto-approve" \
+           "kubectl apply -f x.yml" "aws s3 sync . s3://x" "./deploy.sh" "npm run release"; do
+    check "${cmd}"          ""                           "${PINNED}" "true || ${cmd}"$'\nruff format .'
+done
+check "build commands still run" "repo: ruff format ."   "${PINNED}" $'true || cargo build --release\ntrue || terraform validate\nruff format .'
 check "other steps still run" "repo: ruff format ."      "${PINNED}" $'echo "high enough"; git status || true\nruff format .'
+
+# scoped NAME EXPECTED_WRITES WORKFLOW: conditions, secrets and triggers outside the run: text.
+scoped() {
+    local got
+    rm -f "${TMP}/log"
+    echo "$3" > "${TMP}/repo/.github/workflows/ci.yml"
+    (cd "${TMP}/repo" && LOG="${TMP}/log" PATH="${TMP}/bin:${PATH}" /bin/bash "${SCRIPT}" --no-hook) > "${TMP}/out" 2>&1
+    got="$(cat "${TMP}/log" 2>/dev/null || true)"
+    if [[ "${got}" == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1 (ran: ${got})"; failed=1; fi
+}
+RAN="repo: ruff format ."
+# shellcheck disable=SC2016  # ${{ }} is GitHub's syntax, not the shell's
+{
+scoped "step if"             ""       '{jobs: {a: {steps: [{run: ruff format ., if: "github.ref == 1"}]}}}'
+scoped "step if failure()"   ""       '{jobs: {a: {steps: [{run: ruff format ., if: "failure()"}]}}}'
+scoped "step if !cancelled()" "${RAN}" '{jobs: {a: {steps: [{run: ruff format ., if: "${{ !cancelled() }}"}]}}}'
+scoped "job if"              ""       '{jobs: {a: {if: "github.ref == 1", steps: [{run: ruff format .}]}}}'
+scoped "job environment"     ""       '{jobs: {a: {environment: production, steps: [{run: ruff format .}]}}}'
+scoped "step env secret"     ""       '{jobs: {a: {steps: [{run: ruff format ., env: {T: "${{ secrets.T }}"}}]}}}'
+scoped "job env secret"      ""       '{jobs: {a: {env: {T: "${{ secrets.T }}"}, steps: [{run: ruff format .}]}}}'
+scoped "working-directory context" "" '{jobs: {a: {steps: [{run: ruff format ., working-directory: "${{ matrix.d }}"}]}}}'
+scoped "release trigger"     ""       '{on: {release: {types: [published]}}, jobs: {a: {steps: [{run: ruff format .}]}}}'
+scoped "tag trigger"         ""       '{on: {push: {tags: [v*]}}, jobs: {a: {steps: [{run: ruff format .}]}}}'
+scoped "push trigger"        "${RAN}" '{on: [push], jobs: {a: {steps: [{run: ruff format .}]}}}'
+scoped "pull request trigger" "${RAN}" '{on: {pull_request: null, release: null}, jobs: {a: {steps: [{run: ruff format .}]}}}'
+}
 
 # gate NAME EXPECTED_WRITES STEP — the pre-push gate must fail, because GitHub (bash -e) would.
 gate() {

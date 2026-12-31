@@ -355,8 +355,8 @@ classify_job() {
 # .github/workflows/*.yml, honoring working-directory (step > job
 # defaults.run > workflow defaults.run). Emits one line per step to $1:
 #   STATUS|B64(WORKFLOW)|B64(JOB)|B64(STEPNAME)|B64(CMD)|B64(REASON)
-# STATUS = RUN | SKIP (CI-only: ${{ }} contexts, secrets., gh release,
-# GITHUB_* files, or OS package installs — never run locally).
+# STATUS = RUN | SKIP (CI-only: ${{ }} contexts, secrets, conditions, publish
+# and deploy commands, GITHUB_* files, or OS package installs — never run locally).
 discover_jobs() {
     local tmpfile="$1"
     local wf_filter="$2"
@@ -373,10 +373,18 @@ tmpfile, wf_filter = sys.argv[1], sys.argv[2]
 CI_ONLY = [
     (re.compile(r'\$\{\{'),               'uses a GitHub Actions ${{ }} context'),
     (re.compile(r'\bsecrets\.'),          'references secrets.'),
-    # Any gh or git push: locally these would act on the real repo with the user's own login.
+    # Everything from here to the GITHUB_* line would act on real systems with the user's own login.
+    # ponytail: a deny list, so a deploy hidden in a script or make target is caught only by its name.
     (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
-    (re.compile(r'\bgit\b(?:\\\n|[^\n;|&])*\bpush\b'),
-                                          'pushes with git'),
+    (re.compile(r'\b(git|docker|podman|helm|gem|nuget)\b(?:\\\n|[^\n;|&])*\bpush\b'),
+                                          'pushes to a remote'),
+    (re.compile(r'\b(publish|deploy|upload)\b|\bsemantic-release\b|\brelease\.sh\b|'
+                r'\b(make|cargo|goreleaser|(npm|pnpm|yarn|bun)(\s+run)?)\s+release\b'),
+                                          'publishes or deploys'),
+    (re.compile(r'\b(terraform|tofu|terragrunt|pulumi)\b(?:\\\n|[^\n;|&])*\b(apply|destroy|up)\b|'
+                r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
+                r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
+                                          'changes remote systems'),
     (re.compile(r'GITHUB_OUTPUT|GITHUB_ENV|GITHUB_STEP_SUMMARY'),
                                           'writes a CI-only GITHUB_* file'),
     (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),
@@ -386,7 +394,36 @@ CI_ONLY = [
 # Setup actions that check nothing, so skipping them leaves nothing unverified.
 PLUMBING = re.compile(r'(actions/checkout|[^/]+/setup-[^/@]+)@')
 
-def classify(cmd):
+# `if:` values that do not depend on the event, branch or an earlier failure.
+ALWAYS_RUNS = re.compile(r'(true|always\(\)|success\(\)|!\s*cancelled\(\))', re.I)
+
+def conditional(scope):
+    cond = re.sub(r'^\$\{\{|\}\}$', '', str(scope.get('if', 'true')).strip()).strip()
+    return not ALWAYS_RUNS.fullmatch(cond)
+
+def runs_on_push(doc):
+    """False when only a tag, release, schedule or manual run starts the workflow."""
+    on = doc.get('on', doc.get(True))  # YAML 1.1 reads a bare `on` as True
+    if on is None:
+        return True
+    names = {on} if isinstance(on, str) else set(on)
+    if names & {'pull_request', 'pull_request_target', 'merge_group', 'workflow_call'}:
+        return True
+    push = on.get('push') if isinstance(on, dict) else None
+    tags_only = isinstance(push, dict) and 'tags' in push and not {'branches', 'branches-ignore'} & set(push)
+    return 'push' in names and not tags_only
+
+def classify(cmd, doc, job, step, wd):
+    if not runs_on_push(doc):
+        return 'SKIP', 'workflow does not run on a push or pull request'
+    if conditional(job) or conditional(step):
+        return 'SKIP', 'has an if: condition'
+    if job.get('environment'):
+        return 'SKIP', 'job uses a deployment environment'
+    if '${{' in str(step.get('env')) + str(wd):
+        return 'SKIP', 'env or working-directory uses a GitHub Actions ${{ }} context'
+    if re.search(r'\bsecrets\b|\bgithub\.token\b', str(job.get('env')) + str(doc.get('env'))):
+        return 'SKIP', 'env holds a secret'
     for pat, reason in CI_ONLY:
         if pat.search(cmd):
             return 'SKIP', reason
@@ -501,7 +538,7 @@ with open(tmpfile, 'w') as out:
                 raw_cmd = str(step['run']).strip()
                 wd = workdir(doc, job, step)
                 extract_pins(raw_cmd, wd, pins)
-                status, reason = classify(raw_cmd)
+                status, reason = classify(raw_cmd, doc, job, step, wd)
                 cmd = raw_cmd
                 if wd and wd != '.':
                     cmd = f'cd {shlex.quote(wd)} || exit 1\n{cmd}'
