@@ -221,6 +221,15 @@ fi
 assert "reinstall keeps the chained hook" grep -q first "${hooks}/pre-commit.local-ci-prev"
 assert "reinstall keeps the new hook" grep -q second "${hooks}/pre-commit"
 
+# --sync installs from PyPI, so npm tools and the project's own name must never reach pip.
+echo '{"packages": {"node_modules/eslint": {"version": "9.0.0"}}}' > "${TMP}/repo/package-lock.json"
+printf '[tool.poetry]\nmy-internal-app = "0.1.0"\n' > "${TMP}/repo/pyproject.toml"
+echo '{jobs: {a: {steps: [{run: npm ci}, {run: pip install ruff==1.2.3 .}]}}}' > "${TMP}/repo/.github/workflows/ci.yml"
+mkdir -p "${TMP}/repo/.git/gal-venv/bin"
+echo "PATH='${TMP}/e2e':\$PATH" > "${TMP}/repo/.git/gal-venv/bin/activate"
+run_local_ci --sync
+assert "--sync installs only black and ruff" grep -q '^  pip install ruff==1.2.3$' "${TMP}/out"
+
 # Actions cannot run locally, so they are listed and counted; checkout and setup-* are not.
 cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
 jobs:

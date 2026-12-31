@@ -9,8 +9,8 @@
 # it has *verified* its tool version matches what CI pins in the workflow.
 # Otherwise it reads and reports only — using a mismatched tool version and
 # then auto-fixing with it can corrupt correct files (CI's Black and yours can
-# format differently across versions). `--sync` builds CI's exact pinned
-# toolchain in an ephemeral venv (inside .git/, never your own venv).
+# format differently across versions). `--sync` installs CI's pinned black and
+# ruff in an ephemeral venv (inside .git/, never your own venv).
 #
 # Hooks (never clobber): can install itself into a git hook slot —
 #   --install-hook pre-commit  → fast lint subset, informational (never blocks)
@@ -162,12 +162,18 @@ print_toolchain_section() {
 # never mutates the developer's own venv or global tools. Falls back to
 # report-only (returns non-zero) on any problem, never aborts the run.
 build_sync_env() {
-    if [[ ${#PIN_TOOLS[@]} -eq 0 ]]; then
-        echo -e "${YELLOW}--sync: no pinned versions found in any workflow — nothing to build; staying report-only.${NC}"
+    # Only these two: pins also hold npm tools and pyproject.toml keys, and pip would
+    # fetch whatever PyPI has under those names.
+    local git_dir venv_dir specs=() tool pin
+    for tool in black ruff; do
+        pin=$(pin_for_tool "$tool")
+        [[ -n "$pin" ]] && specs+=("$tool==$pin")
+    done
+    if [[ ${#specs[@]} -eq 0 ]]; then
+        echo -e "${YELLOW}--sync: no workflow pins black or ruff — nothing to build; staying report-only.${NC}"
         echo ""
         return 1
     fi
-    local git_dir venv_dir specs=() i
     git_dir=$(git rev-parse --git-dir 2>/dev/null) || {
         echo -e "${YELLOW}--sync: not inside a git repo — staying report-only.${NC}"; echo ""; return 1; }
     venv_dir="$git_dir/gal-venv"
@@ -183,7 +189,6 @@ build_sync_env() {
     source "$venv_dir/bin/activate" 2>/dev/null || {
         echo -e "  ${RED}✗ could not activate venv — staying report-only.${NC}"; echo ""; return 1; }
 
-    for i in "${!PIN_TOOLS[@]}"; do specs+=("${PIN_TOOLS[$i]}==${PIN_VERS[$i]}"); done
     echo "  pip install ${specs[*]}"
     if pip install --quiet --upgrade "${specs[@]}" >/dev/null 2>&1; then
         echo -e "  ${GREEN}✓ CI-matched environment ready${NC} ($(command -v python3))"
