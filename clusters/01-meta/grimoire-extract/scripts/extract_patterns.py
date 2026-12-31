@@ -210,9 +210,12 @@ def detect_patterns(transcript: str, model: str) -> dict:
 
     full_prompt = f"{DETECTION_PROMPT}\n\nAnalyse this session transcript:\n\n{transcript}"
 
+    # The transcript can quote untrusted pages and repos, so the call gets no tools or MCP
+    # servers. It goes on stdin because other users can read process arguments.
     try:
         result = subprocess.run(
-            ["claude", "-p", full_prompt, "--model", model],
+            ["claude", "-p", "--tools", "", "--strict-mcp-config", "--model", model],
+            input=full_prompt,
             capture_output=True,
             text=True,
             timeout=120,
