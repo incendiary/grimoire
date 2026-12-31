@@ -72,6 +72,9 @@ bump versions or create tags by hand; `release` sets release-please up where it 
 | Periodic test execution | Schedule CI runs (not just on PR) — catches env drift |
 | Fix flaky tests immediately | Flaky test = production bug; never skip or retry-until-green |
 | Add test for every production bug | If it broke once without a test, it will break again |
+| Run checks on pull requests only | Require up-to-date PRs, so a re-run on `main` adds cost and no coverage |
+| Combine short jobs | Private repos are billed a full minute per job; put lint and secret scans in one |
+| Group Dependabot updates | One PR a month through `multi-ecosystem-groups`; security updates stay immediate |
 
 **Baseline tests to install in every repo:**
 
