@@ -115,6 +115,10 @@ for branch in "${ALL_BRANCHES[@]}"; do
         ref="origin/${branch}"
     fi
     ahead=$(git rev-list --count "${MAIN_BRANCH}..${ref}" 2>/dev/null || echo "0")
+    # An old local copy can be merged while the remote branch still holds new commits.
+    if [[ "${ahead}" -eq 0 && "${remote_exists}" == "true" ]]; then
+        ahead=$(git rev-list --count "${MAIN_BRANCH}..origin/${branch}")
+    fi
 
     if [[ "${ahead}" -eq 0 ]]; then
         STALE+=("${branch}")
@@ -137,14 +141,9 @@ for branch in "${ALL_BRANCHES[@]}"; do
         fi
     fi
 
-    # Dry-run merge to detect conflicts
+    # Merge in memory to detect conflicts: the working tree and any merge in progress stay untouched
     if [[ "${local_exists}" == "true" ]]; then
-        conflict_check=$(
-            git merge --no-commit --no-ff "${branch}" 2>&1 || true
-        )
-        git merge --abort 2>/dev/null || true
-
-        if grep -qi "conflict" <<< "${conflict_check}"; then
+        if ! git merge-tree --write-tree "${MAIN_BRANCH}" "${branch}" >/dev/null 2>&1; then
             CONFLICT+=("${branch}|${ahead}")
             printf "  [CONFLICT]   %s — %d commit(s) — MERGE CONFLICT DETECTED\n" "${branch}" "${ahead}"
             continue
@@ -232,7 +231,7 @@ if [[ "${RESOLVE}" == "true" ]]; then
 else
     if [[ ${#READY[@]} -gt 0 || ${#LOCAL_ONLY[@]} -gt 0 ]]; then
         echo "─── Next steps for READY / LOCAL-ONLY ──────────────────────────────"
-        echo "  Re-run with --resolve to push and create PRs automatically."
+        echo "  Re-run with --resolve to push and create PRs for ALL of these branches."
         echo ""
     fi
 fi
@@ -248,7 +247,8 @@ if [[ "${PRUNE_STALE}" == "true" && ${#STALE[@]} -gt 0 ]]; then
             if git branch -d "${branch}" 2>/dev/null; then
                 echo "  Deleted local: ${branch}"
             fi
-            if git push origin --delete "${branch}" 2>/dev/null; then
+            # The lease refuses if the remote branch has moved since the fetch above
+            if git push --force-with-lease="${branch}:origin/${branch}" origin --delete "${branch}" 2>/dev/null; then
                 echo "  Deleted remote: ${branch}"
             fi
         fi

@@ -189,6 +189,7 @@ console.log(JSON.stringify(config, null, '\t'));
             echo ""
         else
             write_mcp_config() {
+                if [[ -f "${MCP_PATH}" ]]; then backup_file "${MCP_PATH}"; fi
                 "${NODE_BIN}" -e "
 const fs = require('fs');
 const mcpPath = process.argv[1];
@@ -200,10 +201,12 @@ try {
     if (fs.existsSync(mcpPath)) {
         const raw = fs.readFileSync(mcpPath, 'utf8');
         const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '\$1');
-        existing = JSON.parse(cleaned);
+        existing = JSON.parse(cleaned.trim() || '{}');
     }
 } catch (e) {
-    existing = {};
+    console.error('  ERROR: cannot parse mcp.json (it may contain comments), so it was not changed: ' + e.message);
+    console.error('  Add this server to it by hand:');
+    process.exit(1);
 }
 
 if (!existing.servers) existing.servers = {};
@@ -216,7 +219,7 @@ if (!existing.inputs) existing.inputs = [];
 
 fs.writeFileSync(mcpPath, JSON.stringify(existing, null, '\t') + '\n');
 console.log('  ✓ mcp.json updated — grimoire MCP server registered');
-" "${MCP_PATH}" "${MCP_SERVER_DIR}/dist/server.js" "${NODE_BIN}"
+" "${MCP_PATH}" "${MCP_SERVER_DIR}/dist/server.js" "${NODE_BIN}" || { echo "${MCP_CONFIG}"; exit 1; }
             }
 
             if [[ "${AUTO_APPLY}" == "true" ]]; then
@@ -288,17 +291,17 @@ let existing = {};
 try {
     const raw = fs.readFileSync(settingsPath, 'utf8');
     const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '\$1');
-    existing = JSON.parse(cleaned);
+    existing = JSON.parse(cleaned.trim() || '{}');
 } catch (e) {
-    console.error('  WARNING: Could not parse settings.json — creating backup');
-    fs.copyFileSync(settingsPath, settingsPath + '.bak');
-    existing = {};
+    console.error('  ERROR: cannot parse settings.json (it may contain comments), so it was not changed: ' + e.message);
+    console.error('  Add this to it by hand:');
+    process.exit(1);
 }
 
-// Remove legacy mcp key if present (migrated to mcp.json in VS Code 1.100+)
-if (existing.mcp) {
-    delete existing.mcp;
-    console.log('  ℹ Removed legacy \"mcp\" key from settings.json (migrated to mcp.json)');
+// Remove only our own legacy entry (VS Code 1.100+ reads mcp.json); other servers stay
+if (existing.mcp?.servers?.grimoire) {
+    delete existing.mcp.servers.grimoire;
+    console.log('  ℹ Removed the legacy grimoire server from the \"mcp\" key in settings.json');
 }
 
 // Deep merge: chat.promptFilesLocations
@@ -325,7 +328,7 @@ if (Array.isArray(rawLocations)) {
 
 fs.writeFileSync(settingsPath, JSON.stringify(existing, null, 4) + '\n');
 console.log('  ✓ settings.json updated — prompt file path registered');
-" "${SETTINGS_PATH}" "${SCRIPT_DIR}/prompts"
+" "${SETTINGS_PATH}" "${SCRIPT_DIR}/prompts" || { echo "${PROMPT_CONFIG}"; exit 1; }
         }
 
         if [[ "${AUTO_APPLY}" == "true" ]]; then
@@ -337,7 +340,7 @@ console.log('  ✓ settings.json updated — prompt file path registered');
             echo "    • chat.promptFilesLocations → ${SCRIPT_DIR}/prompts"
             echo ""
             if grep -q '"mcp"' "${SETTINGS_PATH}" 2>/dev/null; then
-                echo "  Will also remove legacy \"mcp\" key (migrated to mcp.json)"
+                echo "  Will also remove any legacy grimoire server under the \"mcp\" key"
                 echo ""
             fi
             printf "  Apply? [y/N] "

@@ -44,7 +44,9 @@ The rule that resolves it, and that everything below follows from:
 1. **Activate the project's venv.** `venv/`/`.venv/` at the repo root is activated first (never the caller's global PATH). If absent, a warning prints and checks run against PATH tools as-is.
 2. **Discover.** Parse every `.github/workflows/*.yml`/`*.yaml` with `python3` + PyYAML. Honour each step's effective `working-directory` (step → job `defaults.run` → workflow `defaults.run`). Also parse the versions CI **pins** for its tools (from `pip install X==Y` steps and `-r requirements*.txt` files).
 3. **Classify.**
-   - **CI-only → skipped, never run**, with a printed reason: `${{ }}` contexts, `secrets.`, any `gh` command, `git push`, `$GITHUB_OUTPUT`/`$GITHUB_ENV`/`$GITHUB_STEP_SUMMARY`, or OS package installs (`sudo`/`apt-get`/`yum install`/`apk add`).
+   - **CI-only → skipped, never run**, with a printed reason: `${{ }}` contexts (in the command, the step's `env` or its `working-directory`), secrets, any `gh` command, publish and deploy commands (`git push`, `npm publish`, `twine upload`, `docker push`, `terraform apply`, `kubectl`, `aws`, `ssh` and similar), `$GITHUB_OUTPUT`/`$GITHUB_ENV`/`$GITHUB_STEP_SUMMARY`, or OS package installs (`sudo`/`apt-get`/`yum install`/`apk add`).
+   - **Conditional steps and jobs → skipped**, because only GitHub can evaluate the `if:`; `always()`, `success()` and `!cancelled()` still run. Jobs with an `environment:`, and workflows that no push or pull request starts (tag, release, schedule or manual only), are skipped too.
+   - The publish and deploy list matches command text. A deploy hidden behind a neutral name (`make ship`) still runs, so check `--list` before installing the gate.
    - **`uses:` steps and reusable workflows → skipped and counted as CI-only**, so a gitleaks or trufflehog action shows up as unverified. `actions/checkout` and `setup-*` actions are left out because they check nothing.
    - Everything else is **runnable**.
    - Each job is heuristically tagged `lint`/`test`/`other` by name (for `--lint`/`--test` filtering only — never affects pass/fail).
@@ -54,7 +56,7 @@ The rule that resolves it, and that everything below follows from:
 7. **Report.** Counts only steps actually executed; says `0 steps executed` explicitly when nothing ran.
 8. **Offer/install the hook.** If no ci-local hook exists in either slot: auto-install the **pre-push gate** (prompt when interactive, else install), *chaining* any hook already there — never clobbering. Skipped once a ci-local hook is present, and never offered when running as a hook itself (`--gate`).
 
-**`--sync`** builds CI's exact pinned toolchain in an ephemeral venv inside `.git/` (never your own venv, never global, never in the work tree), so mismatched tools become verified and auto-fix becomes safe. Falls back to report-only if pins can't be found or `pip install` fails.
+**`--sync`** installs the `black` and `ruff` versions CI pins (nothing else) in an ephemeral venv inside `.git/` (never your own venv, never global, never in the work tree), so mismatched tools become verified and auto-fix becomes safe. Falls back to report-only if pins can't be found or `pip install` fails.
 
 **Exit code.** A normal run always exits **0** (never breaks your shell). Under `--gate` (used by the fail-closed pre-push hook) it exits non-zero on a genuine check failure so the push is blocked, printing `VALIDATION FAILED: push blocked`. It also exits non-zero when an auto-fix changed files, because the commit being pushed does not contain the fix: it names the files, and you commit them and push again. Files that were already modified are not listed unless the fixer changed them. A *local toolchain gap* (a tool CI has that you don't) is reported and does **not** gate by default, since it isn't evidence the push is bad. Pass `--strict` (implies `--gate`) to make a missing tool block too (fully fail-closed).
 
@@ -69,7 +71,7 @@ The commit and push slots do different jobs, and this one skill installs into ei
 | `pre-commit` | `--install-hook pre-commit` | fast **lint** subset | informational — never blocks a commit |
 | `pre-push` | `--install-hook pre-push` (also the auto-install default) | **full** workflow, `--gate` | fail-closed — blocks a red push (`git push --no-verify` to bypass once) |
 
-**Chaining, not clobbering.** If the slot already holds a hook you didn't install here (the pre-commit framework, gitleaks, your own), it's moved to `.git/hooks/<slot>.local-ci-prev` and the installed wrapper **runs it first, honouring its exit code** — so a chained secret-scanner keeps its blocking power. Re-installing our own hook is idempotent (it won't chain itself). This is the fix for the trap where the old version silently overwrote a framework's `pre-commit` hook and disabled secret scanning.
+**Chaining, not clobbering.** If the slot already holds a hook you didn't install here (the pre-commit framework, gitleaks, your own), it's moved to `.git/hooks/<slot>.local-ci-prev` and the installed wrapper **runs it first, honouring its exit code** — so a chained secret-scanner keeps its blocking power. Re-installing our own hook is idempotent (it won't chain itself). If another tool has since rewritten the slot, so both the slot and the sidecar hold foreign hooks, the installer stops and changes nothing. This is the fix for the trap where the old version silently overwrote a framework's `pre-commit` hook and disabled secret scanning.
 
 ## Usage
 
