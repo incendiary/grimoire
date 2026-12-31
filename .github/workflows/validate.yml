@@ -11,7 +11,6 @@ on:
 
 permissions:
   contents: read
-  pull-requests: read
 
 jobs:
   checks:
@@ -22,14 +21,22 @@ jobs:
         with:
           fetch-depth: 0 # secret scans read the history
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
+        # Not gitleaks-action: it skips merged side branches and reads at most 30 commits.
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }} # empty on other events: scan all history
+        run: |
+          cd "${{ runner.temp }}"
+          curl -fsSLo gitleaks.tgz https://github.com/gitleaks/gitleaks/releases/download/v8.27.2/gitleaks_8.27.2_linux_x64.tar.gz
+          echo "141c3b2dede46d8b3a53b47116da756bd223decc0374797559a6b50ecba5590c  gitleaks.tgz" | sha256sum -c
+          tar -xzf gitleaks.tgz gitleaks
+          cd "$GITHUB_WORKSPACE"
+          "${{ runner.temp }}/gitleaks" git --redact -v ${BASE_SHA:+--log-opts="$BASE_SHA..HEAD"}
       - name: TruffleHog
         if: ${{ !cancelled() }}
         uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47 # v3.101.0
         with:
-          extra_args: --only-verified
+          version: 3.101.0 # the action defaults to the latest image
+          extra_args: --only-verified --fail-on-scan-errors
       - name: Install shellcheck
         if: ${{ !cancelled() }}
         run: sudo apt-get install -y shellcheck
@@ -65,9 +72,18 @@ jobs:
       - name: install-all.sh removes renamed and retired skills
         if: ${{ !cancelled() }}
         run: bash tests/test-install-renames.sh
+      - name: Installers keep the user's own settings and skills
+        if: ${{ !cancelled() }}
+        run: bash tests/test-installer-data-loss.sh
+      - name: grimoire-extract treats transcripts as untrusted
+        if: ${{ !cancelled() }}
+        run: python3 tests/test-grimoire-extract.py
       - name: ci-local runs the fixer that matches the failed step
         if: ${{ !cancelled() }}
         run: bash tests/test-ci-local-fix.sh
+      - name: Dependency gates fail when nothing was verified
+        if: ${{ !cancelled() }}
+        run: bash tests/test-deps-integrity.sh
       - name: Lint gates pick the formatter the repo uses
         if: ${{ !cancelled() }}
         run: bash tests/test-lint-gate-formatter.sh

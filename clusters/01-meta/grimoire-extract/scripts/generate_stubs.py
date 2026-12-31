@@ -15,6 +15,7 @@ import argparse
 
 REVIEW_THRESHOLD = 20
 import json
+import re
 import sys
 from pathlib import Path
 from datetime import datetime
@@ -71,8 +72,8 @@ def format_list(items: list[str], bullet: str = "- ") -> str:
 
 
 def slugify(name: str) -> str:
-    """Ensure skill name is valid kebab-case."""
-    return name.lower().replace(" ", "-").replace("_", "-")
+    """Ensure skill name is valid kebab-case. The model picks it, so it must not hold a path."""
+    return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "unnamed-skill"
 
 
 def write_stub(pattern: dict, output_dir: Path) -> Path:
