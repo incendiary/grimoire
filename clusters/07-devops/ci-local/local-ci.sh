@@ -443,7 +443,7 @@ def workdir(doc, job, step):
     return None
 
 def b64(s):
-    return base64.b64encode(s.encode()).decode()
+    return base64.b64encode(str(s).encode()).decode()
 
 # Parse CI's pinned tool versions — the authoritative versions we must match
 # before we're allowed to auto-fix. Sources: inline `pip install X==Y`,
@@ -507,12 +507,15 @@ if wf_filter:
     files = [f for f in files if wf_filter in f]
 
 pins = {}
+unreadable = False
 with open(tmpfile, 'w') as out:
     for wf in files:
         try:
             with open(wf) as f:
                 doc = yaml.safe_load(f)
-        except Exception:
+        except Exception as e:
+            print(f'cannot parse {wf}: {e}', file=sys.stderr)
+            unreadable = True
             continue
         if not isinstance(doc, dict) or 'jobs' not in doc:
             continue
@@ -547,6 +550,8 @@ with open(tmpfile, 'w') as out:
                 out.write(f'{status}|{b64(wf_name)}|{b64(job_name)}|{b64(step_name)}|{b64(cmd)}|{b64(reason)}\n')
     for name, ver in pins.items():
         out.write(f'PIN|{b64(name)}|{b64(ver)}\n')
+if unreadable:
+    sys.exit(4)
 PYEOF
 }
 
@@ -780,6 +785,9 @@ main() {
         echo "   Install it in this repo's virtual environment, which local-ci activates:"
         echo "   python3 -m venv $venv && $venv/bin/pip install pyyaml"
         exit 1
+    elif [[ $parse_rc -ne 0 ]]; then
+        echo -e "${RED}✗ could not parse every workflow, so nothing was checked${NC}"
+        exit 1
     fi
 
     if [[ ! -s "$TMPFILE" ]]; then
@@ -814,19 +822,19 @@ main() {
         if [[ "$status" == "SKIP" ]]; then
             local reason
             reason=$(echo "$b64reason" | base64 -d)
-            DISPLAY_LINES+=("SKIP|$wf › $job › $step|$reason")
+            DISPLAY_LINES+=("SKIP|$reason|$wf › $job › $step")
             SKIPPED_JOBS+=("$wf › $job › $step")
             continue
         fi
 
-        DISPLAY_LINES+=("RUN|$wf › $job › $step|")
+        DISPLAY_LINES+=("RUN||$wf › $job › $step")
         RUNNABLE+=("${job_key}|${wf} › ${job} › ${step}|${b64cmd}")
     done < "$TMPFILE"
 
     echo -e "${BLUE}=== Discovered ===${NC}"
     if [[ ${#DISPLAY_LINES[@]} -gt 0 ]]; then
         for line in "${DISPLAY_LINES[@]}"; do
-            IFS='|' read -r st name reason <<< "$line"
+            IFS='|' read -r st reason name <<< "$line"  # name last: it may contain |
             if [[ "$st" == "SKIP" ]]; then
                 echo -e "  ${YELLOW}skip${NC}  $name  ($reason)"
             else
@@ -861,8 +869,8 @@ main() {
         local job_key rest name b64cmd cmd
         job_key="${entry%%|*}"
         rest="${entry#*|}"
-        name="${rest%%|*}"
-        b64cmd="${rest#*|}"
+        name="${rest%|*}"  # a step name may contain |
+        b64cmd="${rest##*|}"
 
         # Real CI stops a job at its first failed step — later steps never
         # run, so a stale local node_modules/venv/etc. can't make them look

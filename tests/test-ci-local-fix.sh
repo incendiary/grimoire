@@ -142,6 +142,16 @@ assert() {
 }
 run_local_ci() { (cd "${TMP}/repo" && LOG="${TMP}/log" /bin/bash "${SCRIPT}" --no-hook "$@") > "${TMP}/out" 2>&1; }
 
+# gate_blocks NAME WORKFLOW: the gate must not pass a failing or unreadable workflow.
+gate_blocks() {
+    echo "$2" > "${TMP}/repo/.github/workflows/ci.yml"
+    if run_local_ci --gate; then echo "FAIL: $1: gate passed"; failed=1; else echo "ok: $1: gate blocks"; fi
+}
+gate_blocks "numeric step name"    '{jobs: {a: {steps: [{name: 312, run: "false"}]}}}'
+gate_blocks "invalid YAML"         'jobs: {a: ['
+gate_blocks "step name with a pipe" '{jobs: {a: {steps: [{name: "Lint | format", run: "false"}]}}}'
+assert "step name with a pipe: named in full" grep -q 'run.*Lint | format$' "${TMP}/out"
+
 # The stub fixer passes on its second run without touching the repo.
 check "no-op fix" "repo: black ." "${PINNED}" "black --check ."
 rm -f "${TMP}/log"
