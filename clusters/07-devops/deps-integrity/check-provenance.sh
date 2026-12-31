@@ -101,8 +101,9 @@ echo ""
 info "Running: npm audit signatures (this may take a moment...)"
 echo ""
 
-# Capture output; npm audit signatures exits 0 even with findings
-AUDIT_OUTPUT=$(npm audit signatures --prefix "$PROJECT_DIR" 2>&1) || true
+# npm exits non-zero for missing or invalid signatures, and when it could not check at all.
+AUDIT_RC=0
+AUDIT_OUTPUT=$(npm audit signatures --prefix "$PROJECT_DIR" 2>&1) || AUDIT_RC=$?
 
 # Parse the output categories
 # npm audit signatures output format (as of npm 9.x):
@@ -110,17 +111,19 @@ AUDIT_OUTPUT=$(npm audit signatures --prefix "$PROJECT_DIR" 2>&1) || true
 #   N packages have verified registry signatures
 #   N packages have missing registry signatures  (warn)
 #   N packages have invalid registry signatures  (fail)
+#   N packages have invalid attestations         (fail)
+# With one package, npm writes "1 package has an invalid registry signature".
 
 VERIFIED=0
 MISSING=0
 INVALID=0
 
 while IFS= read -r line; do
-    if grep -q "verified registry signatures" <<< "$line"; then
+    if grep -q "verified registry signature" <<< "$line"; then
         VERIFIED=$(echo "$line" | grep -o '[0-9]*' | head -1)
-    elif grep -q "missing registry signatures" <<< "$line"; then
+    elif grep -q "missing registry signature" <<< "$line"; then
         MISSING=$(echo "$line" | grep -o '[0-9]*' | head -1)
-    elif grep -q "invalid registry signatures" <<< "$line"; then
+    elif grep -q -E "invalid (registry signature|attestation)" <<< "$line"; then
         INVALID=$(echo "$line" | grep -o '[0-9]*' | head -1)
     fi
 done <<< "$AUDIT_OUTPUT"
@@ -131,7 +134,7 @@ info "Invalid:   $INVALID"
 echo ""
 
 if [[ "$INVALID" -gt 0 ]]; then
-    fail "$INVALID package(s) have invalid registry signatures — treat as potentially compromised"
+    fail "$INVALID package(s) have invalid registry signatures or attestations — treat as potentially compromised"
     echo ""
     # Print the raw output so the specific packages are visible
     echo "  npm audit signatures output:"
@@ -146,6 +149,12 @@ elif [[ "$MISSING" -gt 0 ]]; then
     if $STRICT; then
         echo "         --strict mode: treating missing signatures as failure"
     fi
+elif [[ "$AUDIT_RC" -ne 0 || "$VERIFIED" -eq 0 ]]; then
+    fail "npm audit signatures verified nothing or did not finish (exit $AUDIT_RC)"
+    echo ""
+    while IFS= read -r line; do
+        echo "    $line"
+    done <<< "$AUDIT_OUTPUT"
 else
     pass "All $VERIFIED package(s) have verified registry signatures"
 fi
