@@ -36,7 +36,9 @@ tag, and publishes the GitHub release in one step. Never bump versions or create
    `chore:`, `ci:` commits do not trigger one).
 2. Check its version is what the owner expects. A `feat!:` anywhere since the last release
    makes it a major version.
-3. Wait for CI to be green, then squash-merge it. If branch protection blocks the merge,
+3. GitHub holds this PR's checks until a maintainer approves them. Once the owner wants the
+   release, approve the held run (`gh api -X POST repos/<owner>/<repo>/actions/runs/<run-id>/approve`),
+   wait for CI to be green, then squash-merge it. If branch protection blocks the merge,
    ask the owner; never bypass protection.
 4. Confirm the tag and release exist: `gh release list --limit 1`.
 5. Continue down the pathway (README pin, Docker image, roadmap sync) as needed.
@@ -52,28 +54,19 @@ tag, and publishes the GitHub release in one step. Never bump versions or create
    permissions:
      contents: write
      pull-requests: write
-     actions: write
    jobs:
      release-please:
        runs-on: ubuntu-latest
        steps:
          - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5
-           id: release
            with:
              config-file: release-please-config.json
              manifest-file: .release-please-manifest.json
-         # PRs opened with the built-in token do not start their own checks.
-         - if: steps.release.outputs.prs_created == 'true'
-           env:
-             GH_TOKEN: ${{ github.token }}
-             BRANCH: ${{ fromJSON(steps.release.outputs.pr).headBranchName }}
-           run: gh workflow run <ci-workflow>.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
    ```
 2. Add `release-please-config.json` with the right `release-type` (`simple` with a
    `version-file: VERSION`, or `python`, `node`, and so on) and
    `.release-please-manifest.json` holding the current version (`{".": "1.4.0"}`).
-3. No personal token is needed. Give each required CI workflow a `workflow_dispatch` trigger
-   and start it as above, then ask the owner to turn on "Allow GitHub Actions to create and
+3. No personal token is needed. Ask the owner to turn on "Allow GitHub Actions to create and
    approve pull requests" in the repo's Actions settings.
 4. From then on, commits must use Conventional Commit prefixes.
 
