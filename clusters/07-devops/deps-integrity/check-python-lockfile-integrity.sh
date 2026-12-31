@@ -108,7 +108,7 @@ if $HAS_UV; then
     # uv.lock uses TOML-like format; hashes appear as:
     #   wheels = [{ url = "...", hash = "sha256:..." }]
     # or in sdist blocks. Use grep to spot-check.
-    HASH_COUNT=$(grep -c 'hash = "sha256:' "$PROJECT_DIR/uv.lock" 2>/dev/null || echo "0")
+    HASH_COUNT=$(grep -c 'hash = "sha256:' "$PROJECT_DIR/uv.lock" 2>/dev/null || true)
     info "sha256 hash entries in uv.lock: $HASH_COUNT"
 
     if [[ "$HASH_COUNT" -eq 0 ]]; then
@@ -220,8 +220,8 @@ if $HAS_POETRY; then
         # poetry.lock is TOML; each package has a [[package]] section and a
         # [package.source] or files list with hash = "sha256:..." entries.
         # git/path dependencies won't have registry hashes — acceptable, flag as info.
-        HASH_COUNT=$(grep -c 'hash = "sha256:' "$PROJECT_DIR/poetry.lock" 2>/dev/null || echo "0")
-        PKG_COUNT=$(grep -c '^\[\[package\]\]' "$PROJECT_DIR/poetry.lock" 2>/dev/null || echo "0")
+        HASH_COUNT=$(grep -c 'hash = "sha256:' "$PROJECT_DIR/poetry.lock" 2>/dev/null || true)
+        PKG_COUNT=$(grep -c '^\[\[package\]\]' "$PROJECT_DIR/poetry.lock" 2>/dev/null || true)
 
         info "Packages in poetry.lock: $PKG_COUNT"
         info "sha256 hash entries: $HASH_COUNT"

@@ -68,6 +68,9 @@ jobs:
       - name: ci-local runs the fixer that matches the failed step
         if: ${{ !cancelled() }}
         run: bash tests/test-ci-local-fix.sh
+      - name: Dependency gates fail when nothing was verified
+        if: ${{ !cancelled() }}
+        run: bash tests/test-deps-integrity.sh
       - name: Lint gates pick the formatter the repo uses
         if: ${{ !cancelled() }}
         run: bash tests/test-lint-gate-formatter.sh
