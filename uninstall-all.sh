@@ -2,6 +2,7 @@
 set -euo pipefail
 
 # uninstall-all.sh — Remove grimoire-managed skills from a target skills directory
+# Skills are matched by name only, so they move to .backups in case one is the user's own.
 #
 # Usage:
 #   bash uninstall-all.sh            # interactive confirmation
@@ -125,14 +126,17 @@ if [[ "${AUTO_APPLY}" != "true" ]]; then
     fi
 fi
 
+BACKUP_ROOT="${SKILLS_DIR}/.backups"
+timestamp="$(date +%Y%m%d-%H%M%S)"
 removed=()
 for s in "${removable[@]}"; do
-    rm -rf "${SKILLS_DIR:?}/${s}"
+    mkdir -p "${BACKUP_ROOT}/${s}"
+    mv "${SKILLS_DIR}/${s}" "${BACKUP_ROOT}/${s}/${timestamp}"
     removed+=("${s}")
 done
 
 echo ""
-echo "Removed (${#removed[@]}):"
+echo "Removed (${#removed[@]}), with copies in ${BACKUP_ROOT}:"
 for s in "${removed[@]}"; do
     echo "  - ${s}"
 done

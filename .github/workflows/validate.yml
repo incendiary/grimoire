@@ -72,6 +72,12 @@ jobs:
       - name: install-all.sh removes renamed and retired skills
         if: ${{ !cancelled() }}
         run: bash tests/test-install-renames.sh
+      - name: Installers keep the user's own settings and skills
+        if: ${{ !cancelled() }}
+        run: bash tests/test-installer-data-loss.sh
+      - name: grimoire-extract treats transcripts as untrusted
+        if: ${{ !cancelled() }}
+        run: python3 tests/test-grimoire-extract.py
       - name: ci-local runs the fixer that matches the failed step
         if: ${{ !cancelled() }}
         run: bash tests/test-ci-local-fix.sh
