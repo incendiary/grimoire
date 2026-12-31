@@ -9,8 +9,8 @@
 # it has *verified* its tool version matches what CI pins in the workflow.
 # Otherwise it reads and reports only — using a mismatched tool version and
 # then auto-fixing with it can corrupt correct files (CI's Black and yours can
-# format differently across versions). `--sync` builds CI's exact pinned
-# toolchain in an ephemeral venv (inside .git/, never your own venv).
+# format differently across versions). `--sync` installs CI's pinned black and
+# ruff in an ephemeral venv (inside .git/, never your own venv).
 #
 # Hooks (never clobber): can install itself into a git hook slot —
 #   --install-hook pre-commit  → fast lint subset, informational (never blocks)
@@ -27,6 +27,8 @@
 # --no-hook never offers or installs a hook on a normal run.
 
 set -u
+# Git sets these for hooks; a step that runs git elsewhere would act on this repo instead.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 
 # Color codes
 GREEN='\033[0;32m'
@@ -160,12 +162,18 @@ print_toolchain_section() {
 # never mutates the developer's own venv or global tools. Falls back to
 # report-only (returns non-zero) on any problem, never aborts the run.
 build_sync_env() {
-    if [[ ${#PIN_TOOLS[@]} -eq 0 ]]; then
-        echo -e "${YELLOW}--sync: no pinned versions found in any workflow — nothing to build; staying report-only.${NC}"
+    # Only these two: pins also hold npm tools and pyproject.toml keys, and pip would
+    # fetch whatever PyPI has under those names.
+    local git_dir venv_dir specs=() tool pin
+    for tool in black ruff; do
+        pin=$(pin_for_tool "$tool")
+        [[ -n "$pin" ]] && specs+=("$tool==$pin")
+    done
+    if [[ ${#specs[@]} -eq 0 ]]; then
+        echo -e "${YELLOW}--sync: no workflow pins black or ruff — nothing to build; staying report-only.${NC}"
         echo ""
         return 1
     fi
-    local git_dir venv_dir specs=() i
     git_dir=$(git rev-parse --git-dir 2>/dev/null) || {
         echo -e "${YELLOW}--sync: not inside a git repo — staying report-only.${NC}"; echo ""; return 1; }
     venv_dir="$git_dir/gal-venv"
@@ -181,7 +189,6 @@ build_sync_env() {
     source "$venv_dir/bin/activate" 2>/dev/null || {
         echo -e "  ${RED}✗ could not activate venv — staying report-only.${NC}"; echo ""; return 1; }
 
-    for i in "${!PIN_TOOLS[@]}"; do specs+=("${PIN_TOOLS[$i]}==${PIN_VERS[$i]}"); done
     echo "  pip install ${specs[*]}"
     if pip install --quiet --upgrade "${specs[@]}" >/dev/null 2>&1; then
         echo -e "  ${GREEN}✓ CI-matched environment ready${NC} ($(command -v python3))"
@@ -247,7 +254,9 @@ install_to_slot() {
     if [[ -e "$hook" ]] && ! grep -q "$HOOK_MARKER" "$hook" 2>/dev/null; then
         # Foreign hook present — preserve it, never destroy it.
         if [[ -e "$sidecar" ]]; then
-            echo -e "  ${YELLOW}note: a foreign $slot hook reappeared; keeping it as ${slot}.local-ci-prev (prior sidecar overwritten).${NC}"
+            echo -e "  ${RED}✗ $slot hook not installed:${NC} both $hook and $sidecar hold hooks that are not ours."
+            echo "    Merge the two into $hook (or delete the one you no longer need), remove $sidecar, then install again."
+            return 1
         fi
         mv "$hook" "$sidecar"
         chmod +x "$sidecar" 2>/dev/null || true
@@ -281,12 +290,12 @@ install_hook() {
         pre-commit)
             install_to_slot pre-commit \
 "bash \"$SCRIPT_PATH\" --lint || true
-exit 0"
+exit 0" || return 1
             echo -e "${GREEN}✓ pre-commit hook installed${NC} (fast lint, informational — never blocks)"
             ;;
         pre-push)
             install_to_slot pre-push \
-"exec bash \"$SCRIPT_PATH\" --gate$([[ "$STRICT" == true ]] && echo ' --strict')"
+"exec bash \"$SCRIPT_PATH\" --gate$([[ "$STRICT" == true ]] && echo ' --strict')" || return 1
             echo -e "${GREEN}✓ pre-push hook installed${NC} (full CI, fail-closed — blocks a red push; bypass once with 'git push --no-verify')"
             ;;
         *)
@@ -355,8 +364,8 @@ classify_job() {
 # .github/workflows/*.yml, honoring working-directory (step > job
 # defaults.run > workflow defaults.run). Emits one line per step to $1:
 #   STATUS|B64(WORKFLOW)|B64(JOB)|B64(STEPNAME)|B64(CMD)|B64(REASON)
-# STATUS = RUN | SKIP (CI-only: ${{ }} contexts, secrets., gh release,
-# GITHUB_* files, or OS package installs — never run locally).
+# STATUS = RUN | SKIP (CI-only: ${{ }} contexts, secrets, conditions, publish
+# and deploy commands, GITHUB_* files, or OS package installs — never run locally).
 discover_jobs() {
     local tmpfile="$1"
     local wf_filter="$2"
@@ -373,10 +382,18 @@ tmpfile, wf_filter = sys.argv[1], sys.argv[2]
 CI_ONLY = [
     (re.compile(r'\$\{\{'),               'uses a GitHub Actions ${{ }} context'),
     (re.compile(r'\bsecrets\.'),          'references secrets.'),
-    # Any gh or git push: locally these would act on the real repo with the user's own login.
+    # Everything from here to the GITHUB_* line would act on real systems with the user's own login.
+    # ponytail: a deny list, so a deploy hidden in a script or make target is caught only by its name.
     (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
-    (re.compile(r'\bgit\b(?:\\\n|[^\n;|&])*\bpush\b'),
-                                          'pushes with git'),
+    (re.compile(r'\b(git|docker|podman|helm|gem|nuget)\b(?:\\\n|[^\n;|&])*\bpush\b'),
+                                          'pushes to a remote'),
+    (re.compile(r'\b(publish|deploy|upload)\b|\bsemantic-release\b|\brelease\.sh\b|'
+                r'\b(make|cargo|goreleaser|(npm|pnpm|yarn|bun)(\s+run)?)\s+release\b'),
+                                          'publishes or deploys'),
+    (re.compile(r'\b(terraform|tofu|terragrunt|pulumi)\b(?:\\\n|[^\n;|&])*\b(apply|destroy|up)\b|'
+                r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
+                r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
+                                          'changes remote systems'),
     (re.compile(r'GITHUB_OUTPUT|GITHUB_ENV|GITHUB_STEP_SUMMARY'),
                                           'writes a CI-only GITHUB_* file'),
     (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),
@@ -386,7 +403,36 @@ CI_ONLY = [
 # Setup actions that check nothing, so skipping them leaves nothing unverified.
 PLUMBING = re.compile(r'(actions/checkout|[^/]+/setup-[^/@]+)@')
 
-def classify(cmd):
+# `if:` values that do not depend on the event, branch or an earlier failure.
+ALWAYS_RUNS = re.compile(r'(true|always\(\)|success\(\)|!\s*cancelled\(\))', re.I)
+
+def conditional(scope):
+    cond = re.sub(r'^\$\{\{|\}\}$', '', str(scope.get('if', 'true')).strip()).strip()
+    return not ALWAYS_RUNS.fullmatch(cond)
+
+def runs_on_push(doc):
+    """False when only a tag, release, schedule or manual run starts the workflow."""
+    on = doc.get('on', doc.get(True))  # YAML 1.1 reads a bare `on` as True
+    if on is None:
+        return True
+    names = {on} if isinstance(on, str) else set(on)
+    if names & {'pull_request', 'pull_request_target', 'merge_group', 'workflow_call'}:
+        return True
+    push = on.get('push') if isinstance(on, dict) else None
+    tags_only = isinstance(push, dict) and 'tags' in push and not {'branches', 'branches-ignore'} & set(push)
+    return 'push' in names and not tags_only
+
+def classify(cmd, doc, job, step, wd):
+    if not runs_on_push(doc):
+        return 'SKIP', 'workflow does not run on a push or pull request'
+    if conditional(job) or conditional(step):
+        return 'SKIP', 'has an if: condition'
+    if job.get('environment'):
+        return 'SKIP', 'job uses a deployment environment'
+    if '${{' in str(step.get('env')) + str(wd):
+        return 'SKIP', 'env or working-directory uses a GitHub Actions ${{ }} context'
+    if re.search(r'\bsecrets\b|\bgithub\.token\b', str(job.get('env')) + str(doc.get('env'))):
+        return 'SKIP', 'env holds a secret'
     for pat, reason in CI_ONLY:
         if pat.search(cmd):
             return 'SKIP', reason
@@ -404,7 +450,7 @@ def workdir(doc, job, step):
     return None
 
 def b64(s):
-    return base64.b64encode(s.encode()).decode()
+    return base64.b64encode(str(s).encode()).decode()
 
 # Parse CI's pinned tool versions — the authoritative versions we must match
 # before we're allowed to auto-fix. Sources: inline `pip install X==Y`,
@@ -468,12 +514,15 @@ if wf_filter:
     files = [f for f in files if wf_filter in f]
 
 pins = {}
+unreadable = False
 with open(tmpfile, 'w') as out:
     for wf in files:
         try:
             with open(wf) as f:
                 doc = yaml.safe_load(f)
-        except Exception:
+        except Exception as e:
+            print(f'cannot parse {wf}: {e}', file=sys.stderr)
+            unreadable = True
             continue
         if not isinstance(doc, dict) or 'jobs' not in doc:
             continue
@@ -501,13 +550,15 @@ with open(tmpfile, 'w') as out:
                 raw_cmd = str(step['run']).strip()
                 wd = workdir(doc, job, step)
                 extract_pins(raw_cmd, wd, pins)
-                status, reason = classify(raw_cmd)
+                status, reason = classify(raw_cmd, doc, job, step, wd)
                 cmd = raw_cmd
                 if wd and wd != '.':
                     cmd = f'cd {shlex.quote(wd)} || exit 1\n{cmd}'
                 out.write(f'{status}|{b64(wf_name)}|{b64(job_name)}|{b64(step_name)}|{b64(cmd)}|{b64(reason)}\n')
     for name, ver in pins.items():
         out.write(f'PIN|{b64(name)}|{b64(ver)}\n')
+if unreadable:
+    sys.exit(4)
 PYEOF
 }
 
@@ -706,7 +757,7 @@ generate_report() {
 
 main() {
     if [[ "$INSTALL_HOOK_ONLY" == true ]]; then
-        install_hook "$INSTALL_HOOK_SLOT"
+        install_hook "$INSTALL_HOOK_SLOT" || exit 1
         return 0
     fi
 
@@ -740,6 +791,9 @@ main() {
         [[ -f venv/bin/activate ]] && venv=venv
         echo "   Install it in this repo's virtual environment, which local-ci activates:"
         echo "   python3 -m venv $venv && $venv/bin/pip install pyyaml"
+        exit 1
+    elif [[ $parse_rc -ne 0 ]]; then
+        echo -e "${RED}✗ could not parse every workflow, so nothing was checked${NC}"
         exit 1
     fi
 
@@ -775,19 +829,19 @@ main() {
         if [[ "$status" == "SKIP" ]]; then
             local reason
             reason=$(echo "$b64reason" | base64 -d)
-            DISPLAY_LINES+=("SKIP|$wf › $job › $step|$reason")
+            DISPLAY_LINES+=("SKIP|$reason|$wf › $job › $step")
             SKIPPED_JOBS+=("$wf › $job › $step")
             continue
         fi
 
-        DISPLAY_LINES+=("RUN|$wf › $job › $step|")
+        DISPLAY_LINES+=("RUN||$wf › $job › $step")
         RUNNABLE+=("${job_key}|${wf} › ${job} › ${step}|${b64cmd}")
     done < "$TMPFILE"
 
     echo -e "${BLUE}=== Discovered ===${NC}"
     if [[ ${#DISPLAY_LINES[@]} -gt 0 ]]; then
         for line in "${DISPLAY_LINES[@]}"; do
-            IFS='|' read -r st name reason <<< "$line"
+            IFS='|' read -r st reason name <<< "$line"  # name last: it may contain |
             if [[ "$st" == "SKIP" ]]; then
                 echo -e "  ${YELLOW}skip${NC}  $name  ($reason)"
             else
@@ -822,8 +876,8 @@ main() {
         local job_key rest name b64cmd cmd
         job_key="${entry%%|*}"
         rest="${entry#*|}"
-        name="${rest%%|*}"
-        b64cmd="${rest#*|}"
+        name="${rest%|*}"  # a step name may contain |
+        b64cmd="${rest##*|}"
 
         # Real CI stops a job at its first failed step — later steps never
         # run, so a stale local node_modules/venv/etc. can't make them look

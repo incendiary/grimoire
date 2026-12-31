@@ -74,7 +74,52 @@ check "gh in a substitution" ""                          "${PINNED}" $'n=$(gh is
 check "gh with flags first" ""                           "${PINNED}" $'gh -R o/r pr comment 1 || true\nruff format .'
 check "gh continuation"     ""                           "${PINNED}" $'gh \\\n  issue create || true\nruff format .'
 check "git push"            ""                           "${PINNED}" $'git -C . push origin HEAD || true\nruff format .'
+for cmd in "npm publish" "twine upload dist/*" "docker push x/y" "docker buildx build --push ." "terraform apply -auto-approve" \
+           "kubectl apply -f x.yml" "aws s3 sync . s3://x" "./deploy.sh" "npm run release"; do
+    check "${cmd}"          ""                           "${PINNED}" "true || ${cmd}"$'\nruff format .'
+done
+check "build commands still run" "repo: ruff format ."   "${PINNED}" $'true || cargo build --release\ntrue || terraform validate\nruff format .'
 check "other steps still run" "repo: ruff format ."      "${PINNED}" $'echo "high enough"; git status || true\nruff format .'
+
+# scoped NAME EXPECTED_WRITES WORKFLOW: conditions, secrets and triggers outside the run: text.
+scoped() {
+    local got
+    rm -f "${TMP}/log"
+    echo "$3" > "${TMP}/repo/.github/workflows/ci.yml"
+    (cd "${TMP}/repo" && LOG="${TMP}/log" PATH="${TMP}/bin:${PATH}" /bin/bash "${SCRIPT}" --no-hook) > "${TMP}/out" 2>&1
+    got="$(cat "${TMP}/log" 2>/dev/null || true)"
+    if [[ "${got}" == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1 (ran: ${got})"; failed=1; fi
+}
+RAN="repo: ruff format ."
+# shellcheck disable=SC2016  # ${{ }} is GitHub's syntax, not the shell's
+{
+scoped "step if"             ""       '{jobs: {a: {steps: [{run: ruff format ., if: "github.ref == 1"}]}}}'
+scoped "step if failure()"   ""       '{jobs: {a: {steps: [{run: ruff format ., if: "failure()"}]}}}'
+scoped "step if !cancelled()" "${RAN}" '{jobs: {a: {steps: [{run: ruff format ., if: "${{ !cancelled() }}"}]}}}'
+scoped "job if"              ""       '{jobs: {a: {if: "github.ref == 1", steps: [{run: ruff format .}]}}}'
+scoped "job environment"     ""       '{jobs: {a: {environment: production, steps: [{run: ruff format .}]}}}'
+scoped "step env secret"     ""       '{jobs: {a: {steps: [{run: ruff format ., env: {T: "${{ secrets.T }}"}}]}}}'
+scoped "job env secret"      ""       '{jobs: {a: {env: {T: "${{ secrets.T }}"}, steps: [{run: ruff format .}]}}}'
+scoped "working-directory context" "" '{jobs: {a: {steps: [{run: ruff format ., working-directory: "${{ matrix.d }}"}]}}}'
+scoped "release trigger"     ""       '{on: {release: {types: [published]}}, jobs: {a: {steps: [{run: ruff format .}]}}}'
+scoped "tag trigger"         ""       '{on: {push: {tags: [v*]}}, jobs: {a: {steps: [{run: ruff format .}]}}}'
+scoped "push trigger"        "${RAN}" '{on: [push], jobs: {a: {steps: [{run: ruff format .}]}}}'
+scoped "pull request trigger" "${RAN}" '{on: {pull_request: null, release: null}, jobs: {a: {steps: [{run: ruff format .}]}}}'
+}
+
+# A push from a linked worktree sets GIT_DIR; a step's own scratch repo must not commit to ours.
+rm -rf "${TMP}/repo/.git"
+git -C "${TMP}/repo" init -q
+git -C "${TMP}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m ours
+cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
+jobs:
+  test:
+    steps:
+      - run: cd "$(mktemp -d "$SCRATCH/XXXX")" && git init -q && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m stray
+YAML
+(cd "${TMP}/repo" && SCRATCH="${TMP}" GIT_DIR="${TMP}/repo/.git" /bin/bash "${SCRIPT}" --no-hook) > "${TMP}/out" 2>&1
+if [[ "$(git -C "${TMP}/repo" log --format=%s)" == ours ]]; then echo "ok: hook variables not inherited"
+else echo "FAIL: a step committed to the real repo"; failed=1; fi
 
 # gate NAME EXPECTED_WRITES STEP — the pre-push gate must fail, because GitHub (bash -e) would.
 gate() {
@@ -96,6 +141,16 @@ assert() {
     if "$@" > /dev/null; then echo "ok: ${name}"; else echo "FAIL: ${name}"; cat "${TMP}/out"; failed=1; fi
 }
 run_local_ci() { (cd "${TMP}/repo" && LOG="${TMP}/log" /bin/bash "${SCRIPT}" --no-hook "$@") > "${TMP}/out" 2>&1; }
+
+# gate_blocks NAME WORKFLOW: the gate must not pass a failing or unreadable workflow.
+gate_blocks() {
+    echo "$2" > "${TMP}/repo/.github/workflows/ci.yml"
+    if run_local_ci --gate; then echo "FAIL: $1: gate passed"; failed=1; else echo "ok: $1: gate blocks"; fi
+}
+gate_blocks "numeric step name"    '{jobs: {a: {steps: [{name: 312, run: "false"}]}}}'
+gate_blocks "invalid YAML"         'jobs: {a: ['
+gate_blocks "step name with a pipe" '{jobs: {a: {steps: [{name: "Lint | format", run: "false"}]}}}'
+assert "step name with a pipe: named in full" grep -q 'run.*Lint | format$' "${TMP}/out"
 
 # The stub fixer passes on its second run without touching the repo.
 check "no-op fix" "repo: black ." "${PINNED}" "black --check ."
@@ -154,6 +209,26 @@ push_gate() {
 }
 PATH="${TMP}/e2e:${PATH}" push_gate black "pip install black==1.2.3" "black --check ."
 PATH="${TMP}/e2e:${PATH}" push_gate prettier "npm ci" "node_modules/.bin/prettier --check ."
+
+# Another tool rewrites the slot after we chained a hook: neither hook may be lost.
+hooks="${TMP}/repo/.git/hooks"
+printf '#!/bin/sh\n# first\n' > "${hooks}/pre-commit"
+(cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --install-hook pre-commit) > /dev/null
+printf '#!/bin/sh\n# second\n' > "${hooks}/pre-commit"
+if (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --install-hook pre-commit) > "${TMP}/out" 2>&1; then
+    echo "FAIL: reinstall over two foreign hooks succeeded"; failed=1
+fi
+assert "reinstall keeps the chained hook" grep -q first "${hooks}/pre-commit.local-ci-prev"
+assert "reinstall keeps the new hook" grep -q second "${hooks}/pre-commit"
+
+# --sync installs from PyPI, so npm tools and the project's own name must never reach pip.
+echo '{"packages": {"node_modules/eslint": {"version": "9.0.0"}}}' > "${TMP}/repo/package-lock.json"
+printf '[tool.poetry]\nmy-internal-app = "0.1.0"\n' > "${TMP}/repo/pyproject.toml"
+echo '{jobs: {a: {steps: [{run: npm ci}, {run: pip install ruff==1.2.3 .}]}}}' > "${TMP}/repo/.github/workflows/ci.yml"
+mkdir -p "${TMP}/repo/.git/gal-venv/bin"
+echo "PATH='${TMP}/e2e':\$PATH" > "${TMP}/repo/.git/gal-venv/bin/activate"
+run_local_ci --sync
+assert "--sync installs only black and ruff" grep -q '^  pip install ruff==1.2.3$' "${TMP}/out"
 
 # Actions cannot run locally, so they are listed and counted; checkout and setup-* are not.
 cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
