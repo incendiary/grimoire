@@ -199,12 +199,13 @@ let existing = {};
 try {
   if (fs.existsSync(mcpPath)) {
     const raw = fs.readFileSync(mcpPath, 'utf8');
-    const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '$1');
-    existing = JSON.parse(cleaned);
+    const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '\$1');
+    existing = JSON.parse(cleaned.trim() || '{}');
   }
 } catch (e) {
-  console.error('  WARNING: Failed to parse existing mcp.json; replacing with fresh config');
-  existing = {};
+  console.error('  ERROR: cannot parse mcp.json (it may contain comments), so it was not changed: ' + e.message);
+  console.error('  Add this server to it by hand:');
+  process.exit(1);
 }
 
 if (!existing.servers) existing.servers = {};
@@ -217,7 +218,7 @@ if (!existing.inputs) existing.inputs = [];
 
 fs.writeFileSync(mcpPath, JSON.stringify(existing, null, 2) + '\n');
 console.log('  ✓ mcp.json updated — grimoire MCP server registered');
-" "${mcp_path}" "${server_js_path}" "${node_bin}"
+" "${mcp_path}" "${server_js_path}" "${node_bin}" || { echo "${MCP_CONFIG}"; exit 1; }
 }
 
 if [[ "${AUTO_APPLY}" == "true" ]]; then

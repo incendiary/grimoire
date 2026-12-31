@@ -55,4 +55,14 @@ echo "${COMMENTED}" > "${CODE}/settings.json"
 if install install-vscode.sh; then echo "FAIL: VS Code: accepted an unreadable settings.json"; failed=1; fi
 assert "VS Code: settings.json with a comment is unchanged" test "$(cat "${CODE}/settings.json")" = "${COMMENTED}"
 
+# --- install-jetbrains.sh ---
+JB="${TMP}/jb.json"
+echo '{"servers": {"github": {}},}' > "${JB}"
+install install-jetbrains.sh --mcp-path "${JB}" || true
+assert "JetBrains: a trailing comma does not lose servers" node -e \
+    'const s = require(process.argv[1]).servers; process.exit(s.github && s.grimoire ? 0 : 1)' "${JB}"
+echo "${COMMENTED}" > "${JB}"
+if install install-jetbrains.sh --mcp-path "${JB}"; then echo "FAIL: JetBrains: accepted an unreadable mcp.json"; failed=1; fi
+assert "JetBrains: mcp.json with a comment is unchanged" test "$(cat "${JB}")" = "${COMMENTED}"
+
 exit "${failed}"
