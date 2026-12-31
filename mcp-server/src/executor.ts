@@ -7,7 +7,7 @@ const TIMEOUT_MS = 30_000;
 
 /**
  * Runs one command as an argv array (no shell, so arguments are never interpolated)
- * and returns combined output.
+ * and returns combined output. Throws, with the output in the message, if the command fails.
  */
 export async function executeTool(argv: string[], cwd: string): Promise<string> {
     const [file, ...args] = argv;
@@ -16,12 +16,15 @@ export async function executeTool(argv: string[], cwd: string): Promise<string> 
         return [stdout.trim(), stderr.trim() && `[stderr] ${stderr.trim()}`].filter(Boolean).join("\n\n");
     } catch (error: unknown) {
         const err = error as { message?: string; code?: number | string; stdout?: string; stderr?: string };
-        return [
-            err.stdout?.trim(),
-            err.stderr?.trim() && `[stderr] ${err.stderr.trim()}`,
-            `[ERROR] exit code ${err.code ?? "unknown"}: ${err.message ?? "unknown error"}`,
-        ]
-            .filter(Boolean)
-            .join("\n\n");
+        throw new Error(
+            [
+                err.stdout?.trim(),
+                err.stderr?.trim() && `[stderr] ${err.stderr.trim()}`,
+                `[ERROR] exit code ${err.code ?? "unknown"}: ${err.message ?? "unknown error"}`,
+            ]
+                .filter(Boolean)
+                .join("\n\n"),
+            { cause: error }
+        );
     }
 }
