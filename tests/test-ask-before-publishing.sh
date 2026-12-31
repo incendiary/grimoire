@@ -70,4 +70,17 @@ assert "does not merge a failing one" test -z "$(grep ' 2 ' <<< "${merged}")"
 assert "does not merge a lookalike author" test -z "$(grep ' 3 ' <<< "${merged}")"
 assert "does not queue a merge for later" test -z "$(grep -e '--auto' <<< "${merged}")"
 
+# --- publish-secret-scan ---
+echo "# stricter rules" > .gitleaks.toml
+git add .gitleaks.toml; git commit -qm config; git push -q origin main
+before="$(git rev-parse main)"
+bash "${DEVOPS}/publish-secret-scan/bootstrap-security.sh" o/r > /dev/null 2>&1
+git fetch -q origin
+assert "default branch is not pushed" test "$(git rev-parse origin/main)" = "${before}"
+assert "opens a PR" grep -q '^pr create' "${GH_LOG}"
+assert "keeps an existing gitleaks config" test "$(git show origin/chore/secret-scanning:.gitleaks.toml)" = "# stricter rules"
+assert "adds the workflow" git cat-file -e origin/chore/secret-scanning:.github/workflows/secret-scan.yml
+assert "commits with the noreply address" test "$(git log -1 --format=%ae%ce origin/chore/secret-scanning)" = \
+    "1+me@users.noreply.github.com1+me@users.noreply.github.com"
+
 exit "${failed}"

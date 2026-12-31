@@ -60,7 +60,7 @@
         },
         {
             "skill": "clusters/07-devops/publish-secret-scan/SKILL.md",
-            "reason": "bootstrap-security.sh commits and pushes to target repos"
+            "reason": "bootstrap-security.sh pushes branches and opens PRs on target repos"
         },
         {
             "skill": "clusters/01-meta/roadmap/SKILL.md",

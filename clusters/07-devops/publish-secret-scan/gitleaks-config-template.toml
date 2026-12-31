@@ -5,17 +5,15 @@ title = "gitleaks config"
 [extend]
 useDefault = true
 
-# Corporate reference rule — customise the regex before committing to a project.
-# Replace <CORP_NAME>, <DOMAIN_SUFFIX>, <ENGAGEMENT_HOSTNAME> with real values
-# in a project-specific copy of this file; never commit real values to a public repo.
+# Corporate reference rule. Copy this file outside every repo, for example to
+# ~/.config/gitleaks/corporate.toml, replace the placeholders with real values there,
+# and scan with: gitleaks git --config ~/.config/gitleaks/corporate.toml
+# Never commit the filled-in copy: the rule itself would publish the names.
 #
-# Examples of real values (do NOT commit these in public repos):
+# Examples of real values:
 #   <CORP_NAME>       → "AcmeCorp", "WidgetCo"
 #   <DOMAIN_SUFFIX>   → "acmecorp\.com", "widgetco\.internal"
 #   <ENGAGEMENT_HOSTNAME> → "vpn\.acmecorp\.com", "192\.168\.10\."
-#
-# For a private skills/tools repo, uncomment and fill in real values.
-# For a public repo, either leave as placeholders or remove this rule entirely.
 
 [[rules]]
 id = "corporate-refs"
