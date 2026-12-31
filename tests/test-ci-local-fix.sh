@@ -210,6 +210,17 @@ push_gate() {
 PATH="${TMP}/e2e:${PATH}" push_gate black "pip install black==1.2.3" "black --check ."
 PATH="${TMP}/e2e:${PATH}" push_gate prettier "npm ci" "node_modules/.bin/prettier --check ."
 
+# Another tool rewrites the slot after we chained a hook: neither hook may be lost.
+hooks="${TMP}/repo/.git/hooks"
+printf '#!/bin/sh\n# first\n' > "${hooks}/pre-commit"
+(cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --install-hook pre-commit) > /dev/null
+printf '#!/bin/sh\n# second\n' > "${hooks}/pre-commit"
+if (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --install-hook pre-commit) > "${TMP}/out" 2>&1; then
+    echo "FAIL: reinstall over two foreign hooks succeeded"; failed=1
+fi
+assert "reinstall keeps the chained hook" grep -q first "${hooks}/pre-commit.local-ci-prev"
+assert "reinstall keeps the new hook" grep -q second "${hooks}/pre-commit"
+
 # Actions cannot run locally, so they are listed and counted; checkout and setup-* are not.
 cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
 jobs:

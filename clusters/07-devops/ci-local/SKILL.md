@@ -71,7 +71,7 @@ The commit and push slots do different jobs, and this one skill installs into ei
 | `pre-commit` | `--install-hook pre-commit` | fast **lint** subset | informational — never blocks a commit |
 | `pre-push` | `--install-hook pre-push` (also the auto-install default) | **full** workflow, `--gate` | fail-closed — blocks a red push (`git push --no-verify` to bypass once) |
 
-**Chaining, not clobbering.** If the slot already holds a hook you didn't install here (the pre-commit framework, gitleaks, your own), it's moved to `.git/hooks/<slot>.local-ci-prev` and the installed wrapper **runs it first, honouring its exit code** — so a chained secret-scanner keeps its blocking power. Re-installing our own hook is idempotent (it won't chain itself). This is the fix for the trap where the old version silently overwrote a framework's `pre-commit` hook and disabled secret scanning.
+**Chaining, not clobbering.** If the slot already holds a hook you didn't install here (the pre-commit framework, gitleaks, your own), it's moved to `.git/hooks/<slot>.local-ci-prev` and the installed wrapper **runs it first, honouring its exit code** — so a chained secret-scanner keeps its blocking power. Re-installing our own hook is idempotent (it won't chain itself). If another tool has since rewritten the slot, so both the slot and the sidecar hold foreign hooks, the installer stops and changes nothing. This is the fix for the trap where the old version silently overwrote a framework's `pre-commit` hook and disabled secret scanning.
 
 ## Usage
 

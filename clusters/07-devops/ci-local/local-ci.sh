@@ -249,7 +249,9 @@ install_to_slot() {
     if [[ -e "$hook" ]] && ! grep -q "$HOOK_MARKER" "$hook" 2>/dev/null; then
         # Foreign hook present — preserve it, never destroy it.
         if [[ -e "$sidecar" ]]; then
-            echo -e "  ${YELLOW}note: a foreign $slot hook reappeared; keeping it as ${slot}.local-ci-prev (prior sidecar overwritten).${NC}"
+            echo -e "  ${RED}✗ $slot hook not installed:${NC} both $hook and $sidecar hold hooks that are not ours."
+            echo "    Merge the two into $hook (or delete the one you no longer need), remove $sidecar, then install again."
+            return 1
         fi
         mv "$hook" "$sidecar"
         chmod +x "$sidecar" 2>/dev/null || true
@@ -283,12 +285,12 @@ install_hook() {
         pre-commit)
             install_to_slot pre-commit \
 "bash \"$SCRIPT_PATH\" --lint || true
-exit 0"
+exit 0" || return 1
             echo -e "${GREEN}✓ pre-commit hook installed${NC} (fast lint, informational — never blocks)"
             ;;
         pre-push)
             install_to_slot pre-push \
-"exec bash \"$SCRIPT_PATH\" --gate$([[ "$STRICT" == true ]] && echo ' --strict')"
+"exec bash \"$SCRIPT_PATH\" --gate$([[ "$STRICT" == true ]] && echo ' --strict')" || return 1
             echo -e "${GREEN}✓ pre-push hook installed${NC} (full CI, fail-closed — blocks a red push; bypass once with 'git push --no-verify')"
             ;;
         *)
@@ -750,7 +752,7 @@ generate_report() {
 
 main() {
     if [[ "$INSTALL_HOOK_ONLY" == true ]]; then
-        install_hook "$INSTALL_HOOK_SLOT"
+        install_hook "$INSTALL_HOOK_SLOT" || exit 1
         return 0
     fi
 
