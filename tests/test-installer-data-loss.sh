@@ -65,4 +65,12 @@ echo "${COMMENTED}" > "${JB}"
 if install install-jetbrains.sh --mcp-path "${JB}"; then echo "FAIL: JetBrains: accepted an unreadable mcp.json"; failed=1; fi
 assert "JetBrains: mcp.json with a comment is unchanged" test "$(cat "${JB}")" = "${COMMENTED}"
 
+# --- uninstall-all.sh ---
+SKILLS="${HOME}/.claude/skills"
+mkdir -p "${SKILLS}/write"
+echo mine > "${SKILLS}/write/SKILL.md"
+bash "${REPO}/uninstall-all.sh" --apply > "${TMP}/out" 2>&1
+assert "uninstall-all: removes the skill" test ! -e "${SKILLS}/write"
+assert "uninstall-all: keeps a copy of a skill it did not install" grep -rqx mine "${SKILLS}/.backups/write"
+
 exit "${failed}"
