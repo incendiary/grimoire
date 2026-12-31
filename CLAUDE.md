@@ -72,11 +72,10 @@ the release PR whenever you're ready to ship what's queued.
 `CHANGELOG.md` in the same PR as the change, same as before; release-please only owns
 `VERSION` + the tag + the GitHub Release.
 
-**Auth:** uses the `RELEASE_PLEASE_TOKEN` repo secret (a fine-grained PAT), not the default
-`GITHUB_TOKEN` — required so the release PR actually triggers `pull_request`-scoped CI
-(`validate.yml`); GitHub's default token can't cascade-trigger other
-workflows. If that secret expires or is revoked, the release PR will exist but sit with no
-CI checks ever reporting, which will block it under branch protection.
+**Auth:** uses GitHub's built-in token, so there is no secret to keep. PRs opened with it do not
+start their own checks, so `release-please.yml` starts `validate.yml` on the release branch. This
+needs the repo setting "Allow GitHub Actions to create and approve pull requests". If the release
+PR shows no checks, run `validate.yml` by hand as described below.
 
 ---
 
