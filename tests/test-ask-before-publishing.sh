@@ -62,4 +62,12 @@ assert "report keeps a merge in progress" test -e .git/MERGE_HEAD
 assert "report keeps the staged resolution" grep -qx resolved f
 assert "report finds the conflict" grep -q 'CONFLICT.*clash' "${TMP}/out"
 
+# --- orient-morning-run ---
+bash "${DEVOPS}/orient-morning-run/github-morning-run.sh" --repo o/r --merge > /dev/null 2>&1
+merged="$(grep '^pr merge' "${GH_LOG}" || true)"
+assert "merges a passing Dependabot PR" grep -q ' 1 ' <<< "${merged}"
+assert "does not merge a failing one" test -z "$(grep ' 2 ' <<< "${merged}")"
+assert "does not merge a lookalike author" test -z "$(grep ' 3 ' <<< "${merged}")"
+assert "does not queue a merge for later" test -z "$(grep -e '--auto' <<< "${merged}")"
+
 exit "${failed}"

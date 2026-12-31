@@ -136,19 +136,22 @@ process_repo() {
         # Skip empty lines
         [[ -z "${pr_num}" ]] && continue
 
-        # Handle dependabot PRs (author may be "dependabot", "app/dependabot", or "dependabot[bot]")
-        if [[ "${author}" == *"dependabot"* ]]; then
+        # gh shows the real Dependabot as "app/dependabot"; no user account can contain a slash
+        if [[ "${author}" == "app/dependabot" ]]; then
             echo -n "  [#${pr_num}] ${title:0:50}... "
 
             if [[ "${MERGE}" != "true" ]]; then
                 echo "(Dependabot; run with --merge to merge)"
                 flagged=$((flagged + 1))
-            # Try to merge; gh will report if it fails (conflicts, CI, etc)
-            elif gh pr merge -R "${repo}" "${pr_num}" --squash --delete-branch --auto 2>/dev/null; then
+            # gh pr checks fails unless there are checks and all of them passed
+            elif ! gh pr checks -R "${repo}" "${pr_num}" >/dev/null 2>&1; then
+                echo "⚠️  (CI not passing; not merged)"
+                flagged=$((flagged + 1))
+            elif gh pr merge -R "${repo}" "${pr_num}" --squash --delete-branch 2>/dev/null; then
                 echo "✓ (merged)"
                 auto_merged=$((auto_merged + 1))
             else
-                # Merge failed; likely due to conflict, CI, or protection
+                # Merge failed; likely due to conflict or protection
                 echo "⚠️  (needs review)"
                 flagged=$((flagged + 1))
             fi
