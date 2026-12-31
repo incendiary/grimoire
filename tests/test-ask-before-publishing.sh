@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# test-ask-before-publishing.sh: the branch, morning-run and publishing scripts must not lose,
+# merge or publish work that nobody approved. gh is a stub that logs its arguments.
+set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE  # inside a hook these point at the real repo
+
+DEVOPS="$(cd "$(dirname "$0")/.." && pwd)/clusters/07-devops"
+TMP="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "${TMP}"' EXIT
+export HOME="${TMP}/home" GH_LOG="${TMP}/gh.log" GIT_CONFIG_NOSYSTEM=1
+export PATH="${TMP}/bin:/usr/bin:/bin"  # no gitleaks, so the audit uses its fallback
+unset GIT_CONFIG_GLOBAL
+mkdir -p "${HOME}" "${TMP}/bin" "${TMP}/remotes/o"
+git config --global user.name test
+git config --global user.email private@example.invalid
+git config --global init.defaultBranch main
+git config --global "url.${TMP}/remotes/.insteadOf" "git@github.com:"
+
+cat > "${TMP}/bin/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$GH_LOG"
+case "$*" in
+    "api user "*) echo "1+me@users.noreply.github.com" ;;
+    "repo view "*isArchived*) echo false ;;
+    "pr list "*tsv*) printf '1\tapp/dependabot\tpassing\n2\tapp/dependabot\tfailing\n3\tmy-dependabot\tstranger\n' ;;
+    "pr list "*.number*) printf '1\n2\n3\n' ;;
+    "pr checks "*" 2") exit 1 ;;
+esac
+STUB
+chmod +x "${TMP}/bin/gh"
+
+failed=0
+# assert NAME COMMAND...: record whether COMMAND succeeds.
+assert() {
+    local name="$1"; shift
+    if "$@" > /dev/null 2>&1; then echo "ok: ${name}"; else echo "FAIL: ${name}"; failed=1; fi
+}
+commit() { echo "$2" > "$1"; git add "$1"; git commit -qm "$3"; }
+
+# --- orient-branches ---
+git init -q --bare "${TMP}/remotes/o/r.git"
+git clone -q "git@github.com:o/r.git" "${TMP}/work" 2> /dev/null
+cd "${TMP}/work"
+commit f base base
+git push -q origin main
+git checkout -q -b clash; commit f theirs theirs
+git checkout -q -b stale main; git push -q origin stale
+git checkout -q main; commit f ours ours; git push -q origin main
+# A teammate adds a commit to "stale"; the local copy stays behind.
+git clone -q -b stale "git@github.com:o/r.git" "${TMP}/mate"
+(cd "${TMP}/mate" && commit g work work && git push -q origin stale)
+git branch merged
+yes | bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --prune-stale > /dev/null 2>&1 || true
+assert "prune keeps a remote branch with unmerged commits" git ls-remote --exit-code origin refs/heads/stale
+assert "prune still deletes a merged branch" test -z "$(git branch --list merged)"
+
+git merge clash > /dev/null || true
+echo resolved > f; git add f
+
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" > "${TMP}/out" 2>&1 || true
+assert "report keeps a merge in progress" test -e .git/MERGE_HEAD
+assert "report keeps the staged resolution" grep -qx resolved f
+assert "report finds the conflict" grep -q 'CONFLICT.*clash' "${TMP}/out"
+
+exit "${failed}"
