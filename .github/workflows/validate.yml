@@ -87,6 +87,9 @@ jobs:
       - name: Lint gates pick the formatter the repo uses
         if: ${{ !cancelled() }}
         run: bash tests/test-lint-gate-formatter.sh
+      - name: Nothing is published, merged or deleted without approval
+        if: ${{ !cancelled() }}
+        run: bash tests/test-ask-before-publishing.sh
       - name: Every Type:action SKILL.md must be registered or excluded in registry
         if: ${{ !cancelled() }}
         run: |

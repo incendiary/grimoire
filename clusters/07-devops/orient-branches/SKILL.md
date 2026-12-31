@@ -29,7 +29,7 @@ Invoke when:
 ## Context needed
 - Repository root (script auto-detects via `git rev-parse --show-toplevel`)
 - GitHub remote named `origin` with `gh` CLI authenticated
-- Optional: `--resolve` flag to auto-act on READY branches (push + create PR)
+- Optional: `--resolve` flag to push and open PRs for every READY and LOCAL-ONLY branch, only once the user has approved them
 
 ---
 
@@ -74,8 +74,11 @@ When this skill is active, run `branch-surface-resolve.sh` first. Then for each
    - Create a new branch with just the specific files changed
 4. Do not auto-merge anything with conflicts — present options and wait
 
-For `READY` and `LOCAL-ONLY` branches, use `--resolve` mode unless the user has
-said otherwise. Write PR titles and bodies from the branch name + commit log.
+For `READY` and `LOCAL-ONLY` branches, report first and stop. Pushing publishes the
+work, and on a public repo anyone can read it. List the branches with their commits and
+ask which ones to publish. For each branch the user names, run `git push -u origin <branch>`
+and `gh pr create --head <branch>`, with the title and body taken from its commit log. Use
+`--resolve` only if the user approved every listed branch, because it acts on all of them.
 
 ---
 
@@ -85,6 +88,6 @@ said otherwise. Write PR titles and bodies from the branch name + commit log.
 - Do not squash a branch into main directly — always via PR
 - If a branch name has no clear semantic meaning, show commits before acting
 - `main` is the canonical target; check for `master` as fallback
-- Dry-run merge detection uses `git merge --no-commit --no-ff`; always abort after
+- Conflict detection uses `git merge-tree --write-tree` (git 2.38 or later), which never touches the working tree; on older git every branch shows as `CONFLICT`
 
 ---

@@ -57,7 +57,7 @@ else
     "AKIA[0-9A-Z]{16}"
     "ghp_[A-Za-z0-9]{36}"
     "glpat-[A-Za-z0-9\\-]{20}"
-    "-----BEGIN (RSA|EC|OPENSSH) PRIVATE KEY-----"
+    "-----BEGIN ([A-Z]+ )*PRIVATE KEY"
     "password\s*=\s*['\"][^'\"]{6,}"
     "secret\s*=\s*['\"][^'\"]{6,}"
     "api[_-]?key\s*[:=]\s*['\"][^'\"]{8,}"
@@ -65,7 +65,7 @@ else
 
   hit_count=0
   for pattern in "${patterns[@]}"; do
-    count=$(git log --all -p | grep -cE "$pattern" 2>/dev/null || true)
+    count=$(git log --all -p | grep -cE -e "$pattern" 2>/dev/null || true)
     if [ "$count" -gt 0 ]; then
       echo "  HIT: $count match(es) for pattern: $pattern"
       hit_count=$(( hit_count + 1 ))

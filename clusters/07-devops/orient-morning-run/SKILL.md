@@ -58,7 +58,10 @@ For each target repo:
 #### 2. Handle dependabot PRs
 For each dependabot PR:
 
-- **Simple merge** (auto-proceed if all true):
+List them by default. Merge only if the user asked for merging in this request (or ran the
+script with `--merge`).
+
+- **Simple merge** (only when asked, and all true):
   - CI passes ✓
   - No conflicts with main ✓
   - Single dependency (not a batch update) ✓
@@ -86,7 +89,7 @@ After all repos processed, display:
 === MORNING RUN SUMMARY ===
 Repos checked: 5
 PRs processed: 12
-  Auto-merged: 3
+  Merged (only when asked): 3
   Flagged for review: 2
   No action needed: 7
 CI runs: 15
@@ -117,7 +120,7 @@ CI runs: 15
 ## Output
 - Concise, actionable summary
 - Links to PRs and runs (clickable if in GitHub CLI output)
-- Clear indication of what was auto-merged vs. flagged
+- Clear indication of what was merged vs. flagged
 - Timestamps on older issues
 
 ---

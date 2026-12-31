@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # bootstrap-security.sh
-# Deploys .gitleaks.toml and .github/workflows/secret-scan.yml to one or more repos.
+# Opens a PR adding .gitleaks.toml and .github/workflows/secret-scan.yml to one or more repos.
+# Files a repo already has are kept.
 # Handles the unarchive/re-archive dance for archived repos automatically.
 #
 # Usage:
@@ -8,16 +9,9 @@
 #
 # Requires: gh CLI authenticated, git
 #
-# The script looks for the template files adjacent to itself:
-#   gitleaks-config-template.toml   -> deployed as .gitleaks.toml
-#   secret-scan.yml                 -> deployed as .github/workflows/secret-scan.yml
-#
-# If those files are not present, it will generate sensible defaults.
+# gitleaks-config-template.toml is for a local config with real names in it, so it is never deployed.
 
 set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOML_TEMPLATE="${SCRIPT_DIR}/gitleaks-config-template.toml"
 
 if [[ $# -eq 0 ]]; then
     echo "Usage: $0 <owner/repo> [<owner/repo> ...]"
@@ -25,6 +19,9 @@ if [[ $# -eq 0 ]]; then
 fi
 
 REPOS=("$@")
+BRANCH="chore/secret-scanning"
+# The PR's commits are public on a public repo, so never use the global Git email.
+NOREPLY=$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')
 WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
@@ -51,8 +48,8 @@ for REPO in "${REPOS[@]}"; do
     cd "$CLONE_DIR"
 
     # Deploy .gitleaks.toml
-    if [[ -f "$TOML_TEMPLATE" ]]; then
-        cp "$TOML_TEMPLATE" .gitleaks.toml
+    if [[ -f .gitleaks.toml ]]; then
+        echo "  Keeping existing .gitleaks.toml"
     else
         cat > .gitleaks.toml <<'TOML'
 title = "gitleaks config"
@@ -60,24 +57,20 @@ title = "gitleaks config"
 [extend]
 useDefault = true
 
-[[rules]]
-id = "corporate-refs"
-description = "Internal corporate or client references — customise regex before committing"
-regex = '''(?i)(<CORP_NAME>|<DOMAIN_SUFFIX>|<ENGAGEMENT_HOSTNAME>)'''
-tags = ["corporate", "sensitive"]
-
 [allowlist]
 paths = [
   '''.gitleaks\.toml''',
   '''\.git/''',
 ]
 TOML
-        echo "  WARNING: no gitleaks-config-template.toml found — deployed placeholder. Customise before pushing."
     fi
 
     # Deploy secret-scan.yml
     mkdir -p .github/workflows
-    cat > .github/workflows/secret-scan.yml <<'YAML'
+    if [[ -f .github/workflows/secret-scan.yml ]]; then
+        echo "  Keeping existing secret-scan.yml"
+    else
+        cat > .github/workflows/secret-scan.yml <<'YAML'
 name: Secret scan
 on: pull_request
 jobs:
@@ -91,6 +84,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 YAML
+    fi
 
     # Check if there is anything new to commit
     if git diff --cached --quiet && git diff --quiet; then
@@ -106,16 +100,18 @@ YAML
         fi
     fi
 
+    git checkout -q -b "$BRANCH"
     git add .gitleaks.toml .github/workflows/secret-scan.yml
-    git commit -m "chore: add secret scanning infrastructure"
-    git push
-    echo "  Deployed and pushed."
+    git -c user.email="$NOREPLY" commit -m "chore: add secret scanning infrastructure"
+    git push -u origin "$BRANCH"
+    gh pr create --head "$BRANCH" --title "chore: add secret scanning infrastructure" \
+        --body "Adds a Gitleaks config and a secret-scan workflow. Existing files are kept."
 
     cd "$WORK_DIR"
 
     # Re-archive if it was archived
     if [[ "$IS_ARCHIVED" == "true" ]]; then
-        echo "  Re-archiving ..."
+        echo "  Re-archiving (unarchive it again to merge the PR) ..."
         gh repo archive "$REPO" --yes
     fi
 
