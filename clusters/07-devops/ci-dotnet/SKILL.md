@@ -28,8 +28,6 @@ Write `.github/workflows/ci.yml`:
 ```yaml
 name: CI
 on:
-  push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -62,6 +60,10 @@ jobs:
 ```
 
 For projects without a test suite, omit the `dotnet test` step rather than failing CI.
+
+The workflow runs on pull requests only, and short jobs share one job, because GitHub bills
+private repos a full minute per job. Require pull requests to be up to date with `main`. If
+anyone can push to `main` directly, add `push: branches: [main]`, or those commits go unchecked.
 
 ## Variant selection
 

@@ -29,21 +29,25 @@ Write `.github/workflows/ci.yml`:
 ```yaml
 name: CI
 on:
-  push:
-    branches: [main]
   pull_request:
 
 jobs:
-  lint:
+  checks:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install ruff==0.17.3
       - run: ruff check .
       - run: ruff format --check --config 'include=["*.py", "*.pyi", "*.ipynb"]' .
+      - uses: gitleaks/gitleaks-action@v2
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   test:
     runs-on: ubuntu-latest
@@ -61,20 +65,14 @@ jobs:
         if: matrix.python-version == '3.12'
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-
-  secret-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
 Bump the Ruff pin deliberately, together with the pre-commit `rev`. The `include` setting keeps
 `ruff format` off Python code blocks in Markdown. Adjust the version matrix and omit `codecov` if not needed.
+
+The workflow runs on pull requests only, and short jobs share one job, because GitHub bills
+private repos a full minute per job. Require pull requests to be up to date with `main`. If
+anyone can push to `main` directly, add `push: branches: [main]`, or those commits go unchecked.
 
 ## Variant selection
 
@@ -102,7 +100,7 @@ raise `SyntaxError` on Jython-only constructs. For Jython projects:
 ```yaml
 # .github/workflows/ci.yml (Jython — no lint, no pytest)
 name: CI
-on: [push, pull_request]
+on: pull_request
 jobs:
   secret-scan:
     runs-on: ubuntu-latest

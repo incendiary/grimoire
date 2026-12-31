@@ -53,7 +53,7 @@ Never commit real values to a public repo — use placeholders or remove the rul
 ### 2. Write `.github/workflows/secret-scan.yml`
 ```yaml
 name: Secret scan
-on: [push, pull_request]
+on: pull_request
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
@@ -65,6 +65,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
+
+If the repo already has a CI workflow, add the two steps to its lint job instead: GitHub bills
+private repos a full minute per job. If anyone can push to `main` directly, add
+`push: branches: [main]`, or those commits go unscanned.
 
 ### 3. Commit and push to each repo
 ```bash

@@ -119,7 +119,7 @@ scripts push, merge, or delete are listed under `excluded` with a reason and are
 
 - Runtime: Node 22+, TypeScript, ESM
 - Transport: stdio (compatible with VS Code, Cursor, any MCP client)
-- CI: `ci-mcp.yml` — build, lint, test on every push to `mcp-server/`
+- CI: `ci-mcp.yml` — build, lint, test on every pull request that changes `mcp-server/`
 
 ### Known limitation: corporate-managed VS Code
 

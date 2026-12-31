@@ -5,8 +5,6 @@ name: CI
 # Switch to ci-cross-platform.yml for pure library projects.
 
 on:
-  push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -31,11 +29,13 @@ jobs:
       - name: Test
         run: dotnet test --configuration ${{ matrix.configuration }} --no-build --verbosity normal
 
-  format-check:
+  checks:
     # Format check runs on ubuntu for speed — dotnet format is cross-platform
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -46,13 +46,7 @@ jobs:
 
       - name: Format check
         run: dotnet format --verify-no-changes
-
-  secret-scan:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
       - uses: gitleaks/gitleaks-action@v2
+        if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

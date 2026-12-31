@@ -1,37 +1,50 @@
 name: validate
 
+# One job, on pull requests only. main accepts only up-to-date pull requests, so a
+# second run after the merge would test the same code again.
 on:
-  push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
   schedule:
     # Weekly, catches env/tool drift even with no code changes.
     - cron: "0 6 * * 1"
 
+permissions:
+  contents: read
+  pull-requests: read
+
 jobs:
-  shellcheck:
-    name: Shellcheck
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # secret scans read the history
+      - name: Gitleaks
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: TruffleHog
+        if: ${{ !cancelled() }}
+        uses: trufflesecurity/trufflehog@3dc82c45120c916f3c5bbc5d56f4a75bbb70cb47 # v3.101.0
+        with:
+          extra_args: --only-verified
       - name: Install shellcheck
+        if: ${{ !cancelled() }}
         run: sudo apt-get install -y shellcheck
       - name: Lint all shell scripts
+        if: ${{ !cancelled() }}
         run: find . -name "*.sh" -not -path "./.git/*" -not -path "./clusters-*/*" -exec shellcheck {} +
       - name: Scripts must run on macOS bash 3.2 (no mapfile, readarray, declare -A)
+        if: ${{ !cancelled() }}
         run: |
           if grep -rnE '^\s*(mapfile|readarray)\b|declare -A' --include='*.sh' . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.claude; then
             echo "ERROR: bash 4 builtins found; macOS ships bash 3.2"
             exit 1
           fi
-
-  structure:
-    name: Skill structure
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Assert every skill directory has SKILL.md
+        if: ${{ !cancelled() }}
         run: |
           set -e
           failed=0
@@ -44,22 +57,22 @@ jobs:
           if [ "$failed" -eq 1 ]; then exit 1; fi
           echo "All skill directories have SKILL.md"
       - name: Every SKILL.md has name/description frontmatter
+        if: ${{ !cancelled() }}
         run: bash scripts/check-frontmatter.sh
       - name: SKILLS.md catalogue is current
+        if: ${{ !cancelled() }}
         run: bash scripts/gen-catalogue.sh --check
       - name: install-all.sh removes renamed and retired skills
+        if: ${{ !cancelled() }}
         run: bash tests/test-install-renames.sh
       - name: ci-local runs the fixer that matches the failed step
+        if: ${{ !cancelled() }}
         run: bash tests/test-ci-local-fix.sh
       - name: Lint gates pick the formatter the repo uses
+        if: ${{ !cancelled() }}
         run: bash tests/test-lint-gate-formatter.sh
-
-  registry-sync:
-    name: Registry sync
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Every Type:action SKILL.md must be registered or excluded in registry
+        if: ${{ !cancelled() }}
         run: |
           set -e
           failed=0
@@ -72,6 +85,7 @@ jobs:
           if [ "$failed" -eq 1 ]; then exit 1; fi
           echo "All action skills are registered"
       - name: Every registry entry must point to a valid Type:action SKILL.md
+        if: ${{ !cancelled() }}
         run: |
           set -e
           failed=0
@@ -87,6 +101,7 @@ jobs:
           if [ "$failed" -eq 1 ]; then exit 1; fi
           echo "All registry entries are valid"
       - name: Every registry entry's script must exist
+        if: ${{ !cancelled() }}
         run: |
           set -e
           failed=0
@@ -98,4 +113,9 @@ jobs:
           done
           if [ "$failed" -eq 1 ]; then exit 1; fi
           echo "All registry scripts exist"
-
+      - name: Clone and action references are pinned
+        if: ${{ !cancelled() }}
+        run: bash clusters/07-devops/ci-standards/check-clone-refs.sh .
+      - name: Test baseline
+        if: ${{ !cancelled() }}
+        run: bash clusters/07-devops/ci-standards/check-test-baseline.sh .

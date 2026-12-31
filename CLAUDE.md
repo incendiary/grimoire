@@ -21,10 +21,8 @@ in `ROADMAP.md`.
   Point VS Code at this path via `chat.promptFilesLocations` setting.
 
 CI workflows:
-- `validate.yml` — shellcheck, skill structure, registry sync
+- `validate.yml` — one `Checks` job: gitleaks, TruffleHog, shellcheck, skill structure, registry sync, clone-ref pinning, test baseline
 - `ci-mcp.yml` — TypeScript build, lint, test (path-filtered to `mcp-server/`)
-- `secret-scan.yml` — gitleaks + TruffleHog
-- `devops-check.yml` — clone-ref pinning, test baseline
 - `release-please.yml` — see "Releases" below
 
 VERSION file: semver, managed entirely by `release-please` (see "Releases"). Feature PRs
@@ -76,7 +74,7 @@ the release PR whenever you're ready to ship what's queued.
 
 **Auth:** uses the `RELEASE_PLEASE_TOKEN` repo secret (a fine-grained PAT), not the default
 `GITHUB_TOKEN` — required so the release PR actually triggers `pull_request`-scoped CI
-(`validate.yml`, `devops-check.yml`); GitHub's default token can't cascade-trigger other
+(`validate.yml`); GitHub's default token can't cascade-trigger other
 workflows. If that secret expires or is revoked, the release PR will exist but sit with no
 CI checks ever reporting, which will block it under branch protection.
 

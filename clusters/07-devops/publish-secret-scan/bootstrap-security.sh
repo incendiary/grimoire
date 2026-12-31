@@ -79,7 +79,7 @@ TOML
     mkdir -p .github/workflows
     cat > .github/workflows/secret-scan.yml <<'YAML'
 name: Secret scan
-on: [push, pull_request]
+on: pull_request
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
