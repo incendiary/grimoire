@@ -27,6 +27,8 @@
 # --no-hook never offers or installs a hook on a normal run.
 
 set -u
+# Git sets these for hooks; a step that runs git elsewhere would act on this repo instead.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX
 
 # Color codes
 GREEN='\033[0;32m'

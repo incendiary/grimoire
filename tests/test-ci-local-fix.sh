@@ -107,6 +107,20 @@ scoped "push trigger"        "${RAN}" '{on: [push], jobs: {a: {steps: [{run: ruf
 scoped "pull request trigger" "${RAN}" '{on: {pull_request: null, release: null}, jobs: {a: {steps: [{run: ruff format .}]}}}'
 }
 
+# A push from a linked worktree sets GIT_DIR; a step's own scratch repo must not commit to ours.
+rm -rf "${TMP}/repo/.git"
+git -C "${TMP}/repo" init -q
+git -C "${TMP}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m ours
+cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
+jobs:
+  test:
+    steps:
+      - run: cd "$(mktemp -d "$SCRATCH/XXXX")" && git init -q && git -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m stray
+YAML
+(cd "${TMP}/repo" && SCRATCH="${TMP}" GIT_DIR="${TMP}/repo/.git" /bin/bash "${SCRIPT}" --no-hook) > "${TMP}/out" 2>&1
+if [[ "$(git -C "${TMP}/repo" log --format=%s)" == ours ]]; then echo "ok: hook variables not inherited"
+else echo "FAIL: a step committed to the real repo"; failed=1; fi
+
 # gate NAME EXPECTED_WRITES STEP — the pre-push gate must fail, because GitHub (bash -e) would.
 gate() {
     check "$1 (writes)" "$2" "${PINNED}" "$3"
