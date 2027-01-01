@@ -108,17 +108,23 @@ for branch in "${ALL_BRANCHES[@]}"; do
         remote_exists=true
     fi
 
-    # Commits ahead of main
-    if [[ "${local_exists}" == "true" ]]; then
-        ref="${branch}"
-    else
+    # One ref for the count, the conflict check and the PR text: whichever side holds all the commits.
+    diverged=false
+    if [[ "${local_exists}" == "false" ]]; then
         ref="origin/${branch}"
+    elif [[ "${remote_exists}" == "false" ]]; then
+        ref="${branch}"
+    elif git merge-base --is-ancestor "${branch}" "origin/${branch}"; then
+        ref="origin/${branch}"
+    elif git merge-base --is-ancestor "origin/${branch}" "${branch}"; then
+        ref="${branch}"
+    elif [[ $(git rev-list --count "${MAIN_BRANCH}..${branch}") -eq 0 ]]; then
+        ref="origin/${branch}"  # the local copy holds nothing that main lacks
+    else
+        ref="${branch}"
+        diverged=true
     fi
-    ahead=$(git rev-list --count "${MAIN_BRANCH}..${ref}" 2>/dev/null || echo "0")
-    # An old local copy can be merged while the remote branch still holds new commits.
-    if [[ "${ahead}" -eq 0 && "${remote_exists}" == "true" ]]; then
-        ahead=$(git rev-list --count "${MAIN_BRANCH}..origin/${branch}")
-    fi
+    ahead=$(git rev-list --count "${MAIN_BRANCH}..${ref}")
 
     if [[ "${ahead}" -eq 0 ]]; then
         STALE+=("${branch}")
@@ -141,21 +147,29 @@ for branch in "${ALL_BRANCHES[@]}"; do
         fi
     fi
 
+    if [[ "${diverged}" == "true" ]]; then
+        CONFLICT+=("${branch}|${ahead}|${ref}")
+        printf "  [CONFLICT]   %s — local and origin have DIVERGED\n" "${branch}"
+        continue
+    fi
+
     # Merge in memory to detect conflicts: the working tree and any merge in progress stay untouched
-    if [[ "${local_exists}" == "true" ]]; then
-        if ! git merge-tree --write-tree "${MAIN_BRANCH}" "${branch}" >/dev/null 2>&1; then
-            CONFLICT+=("${branch}|${ahead}")
-            printf "  [CONFLICT]   %s — %d commit(s) — MERGE CONFLICT DETECTED\n" "${branch}" "${ahead}"
-            continue
-        fi
+    if ! git merge-tree --write-tree "${MAIN_BRANCH}" "${ref}" >/dev/null 2>&1; then
+        CONFLICT+=("${branch}|${ahead}|${ref}")
+        printf "  [CONFLICT]   %s — %d commit(s) — MERGE CONFLICT DETECTED\n" "${branch}" "${ahead}"
+        continue
     fi
 
     if [[ "${remote_exists}" == "false" ]]; then
-        LOCAL_ONLY+=("${branch}|${ahead}")
+        LOCAL_ONLY+=("${branch}|${ahead}|${ref}")
         printf "  [LOCAL-ONLY] %s — %d commit(s) — not pushed\n" "${branch}" "${ahead}"
     else
-        READY+=("${branch}|${ahead}")
-        printf "  [READY]      %s — %d commit(s)\n" "${branch}" "${ahead}"
+        READY+=("${branch}|${ahead}|${ref}")
+        unpushed=""
+        if [[ "${ref}" == "${branch}" ]]; then
+            unpushed=", $(git rev-list --count "origin/${branch}..${branch}") not pushed yet"
+        fi
+        printf "  [READY]      %s — %d commit(s)%s\n" "${branch}" "${ahead}" "${unpushed}"
     fi
 done
 
@@ -173,14 +187,13 @@ echo ""
 if [[ ${#CONFLICT[@]} -gt 0 ]]; then
     echo "─── CONFLICT branches (manual resolution required) ─────────────────"
     for entry in "${CONFLICT[@]}"; do
-        branch="${entry%%|*}"
-        ahead="${entry##*|}"
+        IFS='|' read -r branch ahead ref <<< "${entry}"
         echo ""
         echo "  Branch: ${branch} (${ahead} commit(s))"
         echo "  Commits:"
-        git log --oneline "${MAIN_BRANCH}..${branch}" | sed 's/^/    /'
+        git log --oneline "${MAIN_BRANCH}..${ref}" | sed 's/^/    /'
         echo "  Files changed:"
-        git diff --stat "${MAIN_BRANCH}...${branch}" | tail -1 | sed 's/^/    /'
+        git diff --stat "${MAIN_BRANCH}...${ref}" | tail -1 | sed 's/^/    /'
         echo ""
         echo "  Suggested resolution options:"
         echo "    a) Cherry-pick individual commits onto a clean branch"
@@ -207,17 +220,22 @@ if [[ "${RESOLVE}" == "true" ]]; then
     if [[ ${#READY[@]} -gt 0 ]]; then
         echo "─── Creating PRs for READY branches ────────────────────────────────"
         for entry in "${READY[@]}"; do
-            branch="${entry%%|*}"
-            ahead="${entry##*|}"
+            IFS='|' read -r branch ahead ref <<< "${entry}"
 
             echo ""
             echo "  Branch: ${branch} (${ahead} commit(s))"
 
+            # The PR is built from origin, so local commits go up first (never forced).
+            if [[ "${ref}" == "${branch}" ]] && ! git push origin "${branch}"; then
+                echo "  WARNING: push failed for ${branch}; no PR created"
+                continue
+            fi
+
             # Build PR title from last commit subject
-            pr_title=$(git log --format="%s" "${MAIN_BRANCH}..${branch}" | head -1)
+            pr_title=$(git log --format="%s" "${MAIN_BRANCH}..${ref}" | head -1)
 
             # Build PR body from all commit subjects
-            pr_body=$(git log --format="- %s" "${MAIN_BRANCH}..${branch}")
+            pr_body=$(git log --format="- %s" "${MAIN_BRANCH}..${ref}")
 
             NO_COLOR=1 GH_PAGER='' gh pr create \
                 --base "${MAIN_BRANCH}" \

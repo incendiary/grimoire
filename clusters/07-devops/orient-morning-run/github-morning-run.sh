@@ -107,6 +107,7 @@ process_repo() {
     local auto_merged=0
     local flagged=0
     local total_prs=0
+    local head
 
     echo ""
     echo "=== REPO: ${repo} ==="
@@ -143,11 +144,15 @@ process_repo() {
             if [[ "${MERGE}" != "true" ]]; then
                 echo "(Dependabot; run with --merge to merge)"
                 flagged=$((flagged + 1))
+            # Read before the checks, so a commit pushed after them cannot be merged unchecked
+            elif ! head=$(gh pr view -R "${repo}" "${pr_num}" --json headRefOid -q .headRefOid 2>/dev/null) || [[ -z "${head}" ]]; then
+                echo "⚠️  (head commit unreadable; not merged)"
+                flagged=$((flagged + 1))
             # gh pr checks fails unless there are checks and all of them passed
             elif ! gh pr checks -R "${repo}" "${pr_num}" >/dev/null 2>&1; then
                 echo "⚠️  (CI not passing; not merged)"
                 flagged=$((flagged + 1))
-            elif gh pr merge -R "${repo}" "${pr_num}" --squash --delete-branch 2>/dev/null; then
+            elif gh pr merge -R "${repo}" "${pr_num}" --squash --delete-branch --match-head-commit "${head}" 2>/dev/null; then
                 echo "✓ (merged)"
                 auto_merged=$((auto_merged + 1))
             else

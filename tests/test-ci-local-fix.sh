@@ -81,6 +81,37 @@ done
 check "build commands still run" "repo: ruff format ."   "${PINNED}" $'true || cargo build --release\ntrue || terraform validate\nruff format .'
 check "other steps still run" "repo: ruff format ."      "${PINNED}" $'echo "high enough"; git status || true\nruff format .'
 
+# listed STATUS STEP...: how --list classes each step. Nothing is run.
+listed() {
+    local want="$1" cmd; shift
+    for cmd in "$@"; do
+        STEP="${cmd}" python3 -c 'import json, os; print(json.dumps({"jobs": {"a": {"steps": [{"name": "s", "run": os.environ["STEP"]}]}}}))' \
+            > "${TMP}/repo/.github/workflows/ci.yml"
+        (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --list --no-hook) > "${TMP}/out" 2>&1
+        # The status word is wrapped in colour codes.
+        if grep -Eq "${want}.{0,8} +ci\.yml" "${TMP}/out"; then echo "ok: ${want}: ${cmd}"
+        else echo "FAIL: expected ${want}: ${cmd}"; failed=1; fi
+    done
+}
+# shellcheck disable=SC2016  # the steps are literal text
+{
+listed skip "./deploy_prod.sh" "make deploy_prod" "./gradlew publishToMavenCentral" "npx vercel --prod" \
+    "npx release-it --ci" "mvn release:perform" "gsutil cp a gs://b" "skopeo copy a b" "crane copy a b" \
+    "cdk destroy --force" "cdk deploy" "netlify deploy" "npx wrangler deploy" "flyctl deploy" "fly launch" \
+    "firebase functions:delete f" "sls remove" "twine upload dist/*" "mvn deploy" \
+    "npm publish --dry-run" 'bash -c "npm run deploy"' "bash -c 'pytest && ./deploy.sh'" \
+    "pytest && ./deploy.sh" $'pytest\n./deploy.sh' $'pytest # it\'s\n./deploy.sh # that\'s' \
+    'echo ${#x} && ./deploy.sh' 'pytest "$(./deploy.sh)"' "npm test; npm run deploy" "make test deploy" \
+    $'pytest && \\\n  ./deploy.sh' $'echo "\npytest; ./deploy.sh\n"' \
+    $'# build first \\\n./deploy.sh' $'pytest tests # fast ones \\\n./deploy.sh' $'pytest -k foo\\\\\n./deploy.sh' \
+    "MSG='after pytest' ./deploy.sh" 'pytest;>log ./deploy.sh' 'pytest &&>log ./deploy.sh' 'pytest ${ ./deploy.sh; }' \
+    "pytest \$'\\'' ; ./deploy.sh #'" 'npm test -- --grep "upload files"' "# deploy comes later" \
+    "cd app && python3 -m pytest tests/upload 2>&1 | tee log" "pytest tests/upload > out.log"
+listed run "pytest tests/upload" "npm test -- --grep upload" "pytest tests/test_deploy.py" \
+    "python -m unittest tests.test_publish" $'cd app\nCI=1 poetry run pytest tests/upload' \
+    "cdk synth" "twine check dist/*" "eslint netlify/functions"
+}
+
 # scoped NAME EXPECTED_WRITES WORKFLOW: conditions, secrets and triggers outside the run: text.
 scoped() {
     local got

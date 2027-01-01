@@ -138,9 +138,8 @@ if [[ "$INVALID" -gt 0 ]]; then
     echo ""
     # Print the raw output so the specific packages are visible
     echo "  npm audit signatures output:"
-    while IFS= read -r line; do
-        echo "    $line"
-    done <<< "$AUDIT_OUTPUT"
+    # shellcheck disable=SC2001  # indents every line
+    sed 's/^/    /' <<< "$AUDIT_OUTPUT"
     echo ""
 elif [[ "$MISSING" -gt 0 ]]; then
     warn "$MISSING package(s) have missing registry signatures"
@@ -152,9 +151,8 @@ elif [[ "$MISSING" -gt 0 ]]; then
 elif [[ "$AUDIT_RC" -ne 0 || "$VERIFIED" -eq 0 ]]; then
     fail "npm audit signatures verified nothing or did not finish (exit $AUDIT_RC)"
     echo ""
-    while IFS= read -r line; do
-        echo "    $line"
-    done <<< "$AUDIT_OUTPUT"
+    # shellcheck disable=SC2001  # indents every line
+    sed 's/^/    /' <<< "$AUDIT_OUTPUT"
 else
     pass "All $VERIFIED package(s) have verified registry signatures"
 fi
