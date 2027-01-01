@@ -379,6 +379,17 @@ except ImportError:
 
 tmpfile, wf_filter = sys.argv[1], sys.argv[2]
 
+PUBLISHES = re.compile(
+    # publish, deploy and upload as words, or as part of deploy_prod and publishToMavenCentral.
+    r'(?<![a-z])([Pp]ublish|[Dd]eploy|[Uu]pload)(?![a-z])|(?<=[a-z])(Publish|Deploy|Upload)(?![a-z])|'
+    r'\bsemantic-release\b|\brelease\.sh\b|\brelease:(prepare|perform)\b|'
+    r'\b(make|cargo|goreleaser|(npm|pnpm|yarn|bun)(\s+run)?)\s+release\b|'
+    r'(?<![\w.-])(vercel|netlify|wrangler|flyctl|release-it|gsutil)(?![\w./-])|'
+    r'(?<![\w.-])(cdk\b.*\b(deploy|destroy|bootstrap)|skopeo\b.*\b(copy|sync|delete)|'
+    r'crane\b.*\b(copy|cp|push|delete|tag|append|mutate)|(serverless|sls)\s+remove|'
+    r'fly\s+(launch|secrets|scale|apps|machines?|volumes|postgres|destroy)|'
+    r'firebase\s+(hosting|functions|firestore|database|apphosting):)\b')
+
 CI_ONLY = [
     (re.compile(r'\$\{\{'),               'uses a GitHub Actions ${{ }} context'),
     (re.compile(r'\bsecrets\.'),          'references secrets.'),
@@ -387,9 +398,7 @@ CI_ONLY = [
     (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
     (re.compile(r'\b(git|docker|podman|helm|gem|nuget)\b(?:\\\n|[^\n;|&])*\bpush\b'),
                                           'pushes to a remote'),
-    (re.compile(r'\b(publish|deploy|upload)\b|\bsemantic-release\b|\brelease\.sh\b|'
-                r'\b(make|cargo|goreleaser|(npm|pnpm|yarn|bun)(\s+run)?)\s+release\b'),
-                                          'publishes or deploys'),
+    (PUBLISHES,                           'publishes or deploys'),
     (re.compile(r'\b(terraform|tofu|terragrunt|pulumi)\b(?:\\\n|[^\n;|&])*\b(apply|destroy|up)\b|'
                 r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
                 r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
