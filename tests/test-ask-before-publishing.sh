@@ -21,6 +21,8 @@ cat > "${TMP}/bin/gh" <<'STUB'
 echo "$*" >> "$GH_LOG"
 case "$*" in
     "repo view o/arch"*isArchived*) echo true ;;
+    "pr view "*" 4 "*) exit 1 ;;
+    "pr view "*headRefOid*) echo "sha$5" ;;
     "pr create "*)
         case "$(git remote get-url origin)" in
             */arch-pr.git) exit 1 ;;
@@ -28,7 +30,7 @@ case "$*" in
         esac ;;
     "api user "*) echo "1+me@users.noreply.github.com" ;;
     "repo view "*isArchived*) echo false ;;
-    "pr list "*tsv*) printf '1\tapp/dependabot\tpassing\n2\tapp/dependabot\tfailing\n3\tmy-dependabot\tstranger\n' ;;
+    "pr list "*tsv*) printf '1\tapp/dependabot\tpassing\n2\tapp/dependabot\tfailing\n3\tmy-dependabot\tstranger\n4\tapp/dependabot\tunreadable\n' ;;
     "pr list "*.number*) printf '1\n2\n3\n' ;;
     "pr checks "*" 2") exit 1 ;;
 esac
@@ -74,6 +76,9 @@ merged="$(grep '^pr merge' "${GH_LOG}" || true)"
 assert "merges a passing Dependabot PR" grep -q ' 1 ' <<< "${merged}"
 assert "does not merge a failing one" test -z "$(grep ' 2 ' <<< "${merged}")"
 assert "does not merge a lookalike author" test -z "$(grep ' 3 ' <<< "${merged}")"
+assert "merges only the commit whose checks it read" grep -q -- '--match-head-commit sha1$' <<< "${merged}"
+assert "reads the head before the checks" test "$(grep -E '^pr (view|checks) .* 1( |$)' "${GH_LOG}" | head -1 | cut -c1-7)" = "pr view"
+assert "does not merge when the head is unreadable" test -z "$(grep ' 4 ' <<< "${merged}")"
 assert "does not queue a merge for later" test -z "$(grep -e '--auto' <<< "${merged}")"
 
 # --- publish-secret-scan ---
