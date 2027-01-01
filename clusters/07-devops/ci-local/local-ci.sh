@@ -379,6 +379,25 @@ except ImportError:
 
 tmpfile, wf_filter = sys.argv[1], sys.argv[2]
 
+CI_ONLY = [
+    (re.compile(r'\$\{\{'),               'uses a GitHub Actions ${{ }} context'),
+    (re.compile(r'\bsecrets\.'),          'references secrets.'),
+    # Everything from here to the GITHUB_* line would act on real systems with the user's own login.
+    # ponytail: a deny list, so a deploy hidden in a script or make target is caught only by its name.
+    (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
+    (re.compile(r'\b(git|docker|podman|helm|gem|nuget)\b(?:\\\n|[^\n;|&])*\bpush\b'),
+                                          'pushes to a remote'),
+    (re.compile(r'\b(terraform|tofu|terragrunt|pulumi)\b(?:\\\n|[^\n;|&])*\b(apply|destroy|up)\b|'
+                r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
+                r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
+                                          'changes remote systems'),
+    (re.compile(r'GITHUB_OUTPUT|GITHUB_ENV|GITHUB_STEP_SUMMARY'),
+                                          'writes a CI-only GITHUB_* file'),
+    (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),
+                                          'OS package/setup step'),
+]
+
+# Matched against one command at a time, so a test that only names a deploy still runs.
 PUBLISHES = re.compile(
     # publish, deploy and upload as words, or as part of deploy_prod and publishToMavenCentral.
     r'(?<![a-z])([Pp]ublish|[Dd]eploy|[Uu]pload)(?![a-z])|(?<=[a-z])(Publish|Deploy|Upload)(?![a-z])|'
@@ -389,25 +408,35 @@ PUBLISHES = re.compile(
     r'crane\b.*\b(copy|cp|push|delete|tag|append|mutate)|(serverless|sls)\s+remove|'
     r'fly\s+(launch|secrets|scale|apps|machines?|volumes|postgres|destroy)|'
     r'firebase\s+(hosting|functions|firestore|database|apphosting):)\b')
+TEST_RUNNER = re.compile(r'((\w+=\S*|if|then|!|time|(poetry|uv|pipenv) run) )*'
+                         r'(pytest|(python[0-9.]* -m (pytest|unittest))|(npm|pnpm|yarn|bun)( run)? test|'
+                         r'(go|cargo) test|jest|vitest)( |$)')
 
-CI_ONLY = [
-    (re.compile(r'\$\{\{'),               'uses a GitHub Actions ${{ }} context'),
-    (re.compile(r'\bsecrets\.'),          'references secrets.'),
-    # Everything from here to the GITHUB_* line would act on real systems with the user's own login.
-    # ponytail: a deny list, so a deploy hidden in a script or make target is caught only by its name.
-    (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
-    (re.compile(r'\b(git|docker|podman|helm|gem|nuget)\b(?:\\\n|[^\n;|&])*\bpush\b'),
-                                          'pushes to a remote'),
-    (PUBLISHES,                           'publishes or deploys'),
-    (re.compile(r'\b(terraform|tofu|terragrunt|pulumi)\b(?:\\\n|[^\n;|&])*\b(apply|destroy|up)\b|'
-                r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
-                r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
-                                          'changes remote systems'),
-    (re.compile(r'GITHUB_OUTPUT|GITHUB_ENV|GITHUB_STEP_SUMMARY'),
-                                          'writes a CI-only GITHUB_* file'),
-    (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),
-                                          'OS package/setup step'),
-]
+def publishes(cmd):
+    """True if any command in the step publishes or deploys. When in doubt, True."""
+    for line in re.sub(r'\\\n', ' ', cmd).splitlines():
+        if line.lstrip().startswith('#'):
+            continue
+        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lex.whitespace_split, lex.commenters = True, ''
+        try:
+            words = list(lex)
+        except ValueError:  # a quote spans lines, so the commands cannot be told apart
+            return bool(PUBLISHES.search(cmd))
+        if re.search(r'`|[$<>]\(', line):  # a substitution can hide a command inside a test
+            if PUBLISHES.search(line):
+                return True
+            continue
+        parts = [[]]
+        for word in words:
+            if set(word) <= set(';|&()'):
+                parts.append([])
+            else:
+                parts[-1].append(word)
+        for part in map(' '.join, parts):
+            if PUBLISHES.search(part) and not TEST_RUNNER.match(part):
+                return True
+    return False
 
 # Setup actions that check nothing, so skipping them leaves nothing unverified.
 PLUMBING = re.compile(r'(actions/checkout|[^/]+/setup-[^/@]+)@')
@@ -445,6 +474,8 @@ def classify(cmd, doc, job, step, wd):
     for pat, reason in CI_ONLY:
         if pat.search(cmd):
             return 'SKIP', reason
+    if publishes(cmd):
+        return 'SKIP', 'publishes or deploys'
     return 'RUN', ''
 
 def workdir(doc, job, step):

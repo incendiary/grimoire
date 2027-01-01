@@ -98,7 +98,14 @@ listed() {
 listed skip "./deploy_prod.sh" "make deploy_prod" "./gradlew publishToMavenCentral" "npx vercel --prod" \
     "npx release-it --ci" "mvn release:perform" "gsutil cp a gs://b" "skopeo copy a b" "crane copy a b" \
     "cdk destroy --force" "cdk deploy" "netlify deploy" "npx wrangler deploy" "flyctl deploy" "fly launch" \
-    "firebase functions:delete f" "sls remove" "twine upload dist/*" "mvn deploy"
+    "firebase functions:delete f" "sls remove" "twine upload dist/*" "mvn deploy" \
+    "npm publish --dry-run" 'bash -c "npm run deploy"' "bash -c 'pytest && ./deploy.sh'" \
+    "pytest && ./deploy.sh" $'pytest\n./deploy.sh' $'pytest # it\'s\n./deploy.sh # that\'s' \
+    'echo ${#x} && ./deploy.sh' 'pytest "$(./deploy.sh)"' "npm test; npm run deploy" "make test deploy" \
+    $'pytest && \\\n  ./deploy.sh' $'echo "\npytest; ./deploy.sh\n"'
+listed run "pytest tests/upload" "npm test -- --grep upload" "pytest tests/test_deploy.py" \
+    "python -m unittest tests.test_publish" "cd app && python3 -m pytest tests/upload 2>&1 | tee log" \
+    "pytest tests/upload > out.log" "cdk synth" "twine check dist/*" "eslint netlify/functions"
 }
 
 # scoped NAME EXPECTED_WRITES WORKFLOW: conditions, secrets and triggers outside the run: text.
