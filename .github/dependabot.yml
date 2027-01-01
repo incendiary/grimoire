@@ -18,3 +18,7 @@ updates:
     directory: "/mcp-server"
     patterns: ["*"]
     multi-ecosystem-group: "monthly"
+    ignore:
+      # typescript-eslint requires typescript <6.1.0; remove once its peer range allows 7.
+      - dependency-name: "typescript"
+        versions: [">=7"]
