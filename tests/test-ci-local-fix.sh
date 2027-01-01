@@ -102,10 +102,14 @@ listed skip "./deploy_prod.sh" "make deploy_prod" "./gradlew publishToMavenCentr
     "npm publish --dry-run" 'bash -c "npm run deploy"' "bash -c 'pytest && ./deploy.sh'" \
     "pytest && ./deploy.sh" $'pytest\n./deploy.sh' $'pytest # it\'s\n./deploy.sh # that\'s' \
     'echo ${#x} && ./deploy.sh' 'pytest "$(./deploy.sh)"' "npm test; npm run deploy" "make test deploy" \
-    $'pytest && \\\n  ./deploy.sh' $'echo "\npytest; ./deploy.sh\n"'
+    $'pytest && \\\n  ./deploy.sh' $'echo "\npytest; ./deploy.sh\n"' \
+    $'# build first \\\n./deploy.sh' $'pytest tests # fast ones \\\n./deploy.sh' $'pytest -k foo\\\\\n./deploy.sh' \
+    "MSG='after pytest' ./deploy.sh" 'pytest;>log ./deploy.sh' 'pytest &&>log ./deploy.sh' 'pytest ${ ./deploy.sh; }' \
+    "pytest \$'\\'' ; ./deploy.sh #'" 'npm test -- --grep "upload files"' "# deploy comes later" \
+    "cd app && python3 -m pytest tests/upload 2>&1 | tee log" "pytest tests/upload > out.log"
 listed run "pytest tests/upload" "npm test -- --grep upload" "pytest tests/test_deploy.py" \
-    "python -m unittest tests.test_publish" "cd app && python3 -m pytest tests/upload 2>&1 | tee log" \
-    "pytest tests/upload > out.log" "cdk synth" "twine check dist/*" "eslint netlify/functions"
+    "python -m unittest tests.test_publish" $'cd app\nCI=1 poetry run pytest tests/upload' \
+    "cdk synth" "twine check dist/*" "eslint netlify/functions"
 }
 
 # scoped NAME EXPECTED_WRITES WORKFLOW: conditions, secrets and triggers outside the run: text.

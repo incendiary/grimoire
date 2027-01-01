@@ -408,35 +408,18 @@ PUBLISHES = re.compile(
     r'crane\b.*\b(copy|cp|push|delete|tag|append|mutate)|(serverless|sls)\s+remove|'
     r'fly\s+(launch|secrets|scale|apps|machines?|volumes|postgres|destroy)|'
     r'firebase\s+(hosting|functions|firestore|database|apphosting):)\b')
-TEST_RUNNER = re.compile(r'((\w+=\S*|if|then|!|time|(poetry|uv|pipenv) run) )*'
+TEST_RUNNER = re.compile(r'((\w+=\S*|if|then|time|(poetry|uv|pipenv) run) )*'
                          r'(pytest|(python[0-9.]* -m (pytest|unittest))|(npm|pnpm|yarn|bun)( run)? test|'
                          r'(go|cargo) test|jest|vitest)( |$)')
+# No quote, substitution, operator, redirect or comment: the line can only be that one command.
+PLAIN = re.compile(r'[\w./:=@,+ -]*', re.ASCII)
 
 def publishes(cmd):
     """True if any command in the step publishes or deploys. When in doubt, True."""
-    for line in re.sub(r'\\\n', ' ', cmd).splitlines():
-        if line.lstrip().startswith('#'):
-            continue
-        lex = shlex.shlex(line, posix=True, punctuation_chars=True)
-        lex.whitespace_split, lex.commenters = True, ''
-        try:
-            words = list(lex)
-        except ValueError:  # a quote spans lines, so the commands cannot be told apart
-            return bool(PUBLISHES.search(cmd))
-        if re.search(r'`|[$<>]\(', line):  # a substitution can hide a command inside a test
-            if PUBLISHES.search(line):
-                return True
-            continue
-        parts = [[]]
-        for word in words:
-            if set(word) <= set(';|&()'):
-                parts.append([])
-            else:
-                parts[-1].append(word)
-        for part in map(' '.join, parts):
-            if PUBLISHES.search(part) and not TEST_RUNNER.match(part):
-                return True
-    return False
+    if '\\' in cmd:  # escapes and continuations change where a command ends, so no exemption
+        return bool(PUBLISHES.search(cmd.replace('\\\n', ' ')))
+    return any(PUBLISHES.search(line) and not (PLAIN.fullmatch(line) and TEST_RUNNER.match(line))
+               for line in map(str.strip, cmd.split('\n')))
 
 # Setup actions that check nothing, so skipping them leaves nothing unverified.
 PLUMBING = re.compile(r'(actions/checkout|[^/]+/setup-[^/@]+)@')
