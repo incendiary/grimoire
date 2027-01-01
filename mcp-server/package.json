@@ -23,7 +23,7 @@
         "@eslint/js": "10.0.1",
         "typescript-eslint": "8.79.0",
         "typescript": "6.0.3",
-        "tsx": "4.23.16",
+        "tsx": "4.23.18",
         "vitest": "5.1.2"
     }
 }
