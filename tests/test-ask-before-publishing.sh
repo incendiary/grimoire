@@ -117,7 +117,31 @@ bootstrap o/arch-int
 assert "interrupt: exits non-zero" test "${rc}" != 0
 assert "interrupt: re-archived" grep -q '^repo archive o/arch-int ' "${GH_LOG}"
 
+# --- orient-branches: the local copy and origin differ ---
+git init -q --bare "${TMP}/remotes/o/b.git"
+git clone -q "git@github.com:o/b.git" "${TMP}/b" 2> /dev/null
+cd "${TMP}/b"
+commit f base base; git push -q origin main
+for b in behind-clash behind ahead split; do git checkout -q -b "$b" main; git push -q origin "$b"; done
+git clone -q "git@github.com:o/b.git" "${TMP}/b2"
+(cd "${TMP}/b2"
+ git checkout -q behind-clash; commit f theirs "remote clash"; git push -q origin behind-clash
+ git checkout -q behind; commit g g "remote work"; git push -q origin behind
+ git checkout -q split; commit h h "remote split"; git push -q origin split)
+git checkout -q ahead; commit a a "local work"
+git checkout -q split; commit s s "local split"
+git checkout -q main; commit f ours ours; git push -q origin main
+: > "${GH_LOG}"
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --resolve > "${TMP}/out" 2>&1 || true
+assert "remote-only commits: conflict found" grep -q 'CONFLICT.*behind-clash' "${TMP}/out"
+assert "remote-only commits: PR text comes from origin" grep -q -- '--head behind --title remote work --body - remote work' "${GH_LOG}"
+assert "local-ahead: pushed before the PR" test "$(git ls-remote origin refs/heads/ahead | cut -f1)" = "$(git rev-parse ahead)"
+assert "local-ahead: PR text" grep -q -- '--head ahead --title local work' "${GH_LOG}"
+assert "diverged: flagged" grep -q 'CONFLICT.*split.*DIVERGED' "${TMP}/out"
+assert "diverged: no PR" test -z "$(grep -- '--head split --title' "${GH_LOG}")"
+
 # --- publish ---
+cd "${TMP}/work"
 echo "-----BEGIN RSA PRIVATE"" KEY-----" > key
 git add key; git commit -qm key; git rm -q key; git commit -qm "remove key"
 bash "${DEVOPS}/publish/audit_history.sh" . > "${TMP}/out" 2>&1
