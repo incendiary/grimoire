@@ -20,9 +20,17 @@ cat > "${TMP}/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$GH_LOG"
 case "$*" in
+    "repo view o/arch"*isArchived*) echo true ;;
+    "pr view "*" 4 "*) exit 1 ;;
+    "pr view "*headRefOid*) echo "sha$5" ;;
+    "pr create "*)
+        case "$(git remote get-url origin)" in
+            */arch-pr.git) exit 1 ;;
+            */arch-int.git) kill -TERM "$(cat "$GH_LOG.pid")" ;;
+        esac ;;
     "api user "*) echo "1+me@users.noreply.github.com" ;;
     "repo view "*isArchived*) echo false ;;
-    "pr list "*tsv*) printf '1\tapp/dependabot\tpassing\n2\tapp/dependabot\tfailing\n3\tmy-dependabot\tstranger\n' ;;
+    "pr list "*tsv*) printf '1\tapp/dependabot\tpassing\n2\tapp/dependabot\tfailing\n3\tmy-dependabot\tstranger\n4\tapp/dependabot\tunreadable\n' ;;
     "pr list "*.number*) printf '1\n2\n3\n' ;;
     "pr checks "*" 2") exit 1 ;;
 esac
@@ -68,6 +76,9 @@ merged="$(grep '^pr merge' "${GH_LOG}" || true)"
 assert "merges a passing Dependabot PR" grep -q ' 1 ' <<< "${merged}"
 assert "does not merge a failing one" test -z "$(grep ' 2 ' <<< "${merged}")"
 assert "does not merge a lookalike author" test -z "$(grep ' 3 ' <<< "${merged}")"
+assert "merges only the commit whose checks it read" grep -q -- '--match-head-commit sha1$' <<< "${merged}"
+assert "reads the head before the checks" test "$(grep -E '^pr (view|checks) .* 1( |$)' "${GH_LOG}" | head -1 | cut -c1-7)" = "pr view"
+assert "does not merge when the head is unreadable" test -z "$(grep ' 4 ' <<< "${merged}")"
 assert "does not queue a merge for later" test -z "$(grep -e '--auto' <<< "${merged}")"
 
 # --- publish-secret-scan ---
@@ -83,7 +94,61 @@ assert "adds the workflow" git cat-file -e origin/chore/secret-scanning:.github/
 assert "commits with the noreply address" test "$(git log -1 --format=%ae%ce origin/chore/secret-scanning)" = \
     "1+me@users.noreply.github.com1+me@users.noreply.github.com"
 
+# A failing or half-finished repo must be left archived, and must not stop the others.
+new_remote() { git clone -q --bare "${TMP}/remotes/o/r.git" "${TMP}/remotes/o/$1.git"; git -C "${TMP}/remotes/o/$1.git" branch -qD chore/secret-scanning; }
+for r in arch-push arch-pr arch-int good; do new_remote "$r"; done
+git clone -q --bare "${TMP}/remotes/o/r.git" "${TMP}/remotes/o/arch-again.git"
+printf '#!/bin/sh\nexit 1\n' > "${TMP}/remotes/o/arch-push.git/hooks/pre-receive"
+chmod +x "${TMP}/remotes/o/arch-push.git/hooks/pre-receive"
+bootstrap() {
+    : > "${GH_LOG}"; rc=0
+    # shellcheck disable=SC2016  # expanded by the inner shell
+    bash -c 'echo $$ > "$GH_LOG.pid"; exec bash "$@"' - "${DEVOPS}/publish-secret-scan/bootstrap-security.sh" "$@" > "${TMP}/out" 2>&1 || rc=$?
+}
+bootstrap o/arch-again o/good
+assert "existing branch: exits cleanly" test "${rc}" = 0
+assert "existing branch: says it was skipped" grep -q 'Skipped: branch chore/secret-scanning already exists' "${TMP}/out"
+assert "existing branch: changes nothing" test -z "$(grep -E '^repo (un)?archive o/arch-again' "${GH_LOG}")"
+assert "existing branch: later repos run" grep -q '^pr create' "${GH_LOG}"
+new_remote good2
+for r in arch-push arch-pr; do
+    bootstrap "o/$r" o/good2
+    assert "$r: exits non-zero" test "${rc}" != 0
+    assert "$r: re-archived" grep -q "^repo archive o/$r " "${GH_LOG}"
+    assert "$r: the next repo still runs" git -C "${TMP}/remotes/o/good2.git" rev-parse --verify chore/secret-scanning
+    git -C "${TMP}/remotes/o/good2.git" branch -qD chore/secret-scanning || true
+done
+bootstrap o/arch-int
+assert "interrupt: exits non-zero" test "${rc}" != 0
+assert "interrupt: re-archived" grep -q '^repo archive o/arch-int ' "${GH_LOG}"
+
+# --- orient-branches: the local copy and origin differ ---
+git init -q --bare "${TMP}/remotes/o/b.git"
+git clone -q "git@github.com:o/b.git" "${TMP}/b" 2> /dev/null
+cd "${TMP}/b"
+commit f base base; git push -q origin main
+for b in behind-clash behind ahead split; do git checkout -q -b "$b" main; git push -q origin "$b"; done
+git clone -q "git@github.com:o/b.git" "${TMP}/b2"
+(cd "${TMP}/b2"
+ git checkout -q behind-clash; commit f theirs "remote clash"; git push -q origin behind-clash
+ git checkout -q behind; commit g g "remote work"; git push -q origin behind
+ git checkout -q split; commit h h "remote split"; git push -q origin split)
+git checkout -q ahead; commit a a "local work"
+git checkout -q split; commit s s "local split"
+git checkout -q main; commit f ours ours; git push -q origin main
+: > "${GH_LOG}"
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --resolve > "${TMP}/out" 2>&1 || true
+assert "remote-only commits: conflict found" grep -q 'CONFLICT.*behind-clash' "${TMP}/out"
+assert "remote-only commits: PR text comes from origin" grep -q -- '--head behind --title remote work --body - remote work' "${GH_LOG}"
+assert "local-ahead: pushed before the PR" test "$(git ls-remote origin refs/heads/ahead | cut -f1)" = "$(git rev-parse ahead)"
+assert "local-ahead: report counts unpushed commits" grep -q 'READY.* ahead — 1 commit(s), 1 not pushed yet$' "${TMP}/out"
+assert "level with origin: no unpushed count" grep -q 'READY.* behind — 1 commit(s)$' "${TMP}/out"
+assert "local-ahead: PR text" grep -q -- '--head ahead --title local work' "${GH_LOG}"
+assert "diverged: flagged" grep -q 'CONFLICT.*split.*DIVERGED' "${TMP}/out"
+assert "diverged: no PR" test -z "$(grep -- '--head split --title' "${GH_LOG}")"
+
 # --- publish ---
+cd "${TMP}/work"
 echo "-----BEGIN RSA PRIVATE"" KEY-----" > key
 git add key; git commit -qm key; git rm -q key; git commit -qm "remove key"
 bash "${DEVOPS}/publish/audit_history.sh" . > "${TMP}/out" 2>&1

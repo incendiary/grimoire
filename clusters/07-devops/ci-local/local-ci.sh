@@ -387,9 +387,6 @@ CI_ONLY = [
     (re.compile(r'\bgh[\s\\]+[a-z-]'),    'calls GitHub with gh'),
     (re.compile(r'\b(git|docker|podman|helm|gem|nuget)\b(?:\\\n|[^\n;|&])*\bpush\b'),
                                           'pushes to a remote'),
-    (re.compile(r'\b(publish|deploy|upload)\b|\bsemantic-release\b|\brelease\.sh\b|'
-                r'\b(make|cargo|goreleaser|(npm|pnpm|yarn|bun)(\s+run)?)\s+release\b'),
-                                          'publishes or deploys'),
     (re.compile(r'\b(terraform|tofu|terragrunt|pulumi)\b(?:\\\n|[^\n;|&])*\b(apply|destroy|up)\b|'
                 r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
                 r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
@@ -399,6 +396,30 @@ CI_ONLY = [
     (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),
                                           'OS package/setup step'),
 ]
+
+# Matched against one command at a time, so a test that only names a deploy still runs.
+PUBLISHES = re.compile(
+    # publish, deploy and upload as words, or as part of deploy_prod and publishToMavenCentral.
+    r'(?<![a-z])([Pp]ublish|[Dd]eploy|[Uu]pload)(?![a-z])|(?<=[a-z])(Publish|Deploy|Upload)(?![a-z])|'
+    r'\bsemantic-release\b|\brelease\.sh\b|\brelease:(prepare|perform)\b|'
+    r'\b(make|cargo|goreleaser|(npm|pnpm|yarn|bun)(\s+run)?)\s+release\b|'
+    r'(?<![\w.-])(vercel|netlify|wrangler|flyctl|release-it|gsutil)(?![\w./-])|'
+    r'(?<![\w.-])(cdk\b.*\b(deploy|destroy|bootstrap)|skopeo\b.*\b(copy|sync|delete)|'
+    r'crane\b.*\b(copy|cp|push|delete|tag|append|mutate)|(serverless|sls)\s+remove|'
+    r'fly\s+(launch|secrets|scale|apps|machines?|volumes|postgres|destroy)|'
+    r'firebase\s+(hosting|functions|firestore|database|apphosting):)\b')
+TEST_RUNNER = re.compile(r'((\w+=\S*|if|then|time|(poetry|uv|pipenv) run) )*'
+                         r'(pytest|(python[0-9.]* -m (pytest|unittest))|(npm|pnpm|yarn|bun)( run)? test|'
+                         r'(go|cargo) test|jest|vitest)( |$)')
+# No quote, substitution, operator, redirect or comment: the line can only be that one command.
+PLAIN = re.compile(r'[\w./:=@,+ -]*', re.ASCII)
+
+def publishes(cmd):
+    """True if any command in the step publishes or deploys. When in doubt, True."""
+    if '\\' in cmd:  # escapes and continuations change where a command ends, so no exemption
+        return bool(PUBLISHES.search(cmd.replace('\\\n', ' ')))
+    return any(PUBLISHES.search(line) and not (PLAIN.fullmatch(line) and TEST_RUNNER.match(line))
+               for line in map(str.strip, cmd.split('\n')))
 
 # Setup actions that check nothing, so skipping them leaves nothing unverified.
 PLUMBING = re.compile(r'(actions/checkout|[^/]+/setup-[^/@]+)@')
@@ -436,6 +457,8 @@ def classify(cmd, doc, job, step, wd):
     for pat, reason in CI_ONLY:
         if pat.search(cmd):
             return 'SKIP', reason
+    if publishes(cmd):
+        return 'SKIP', 'publishes or deploys'
     return 'RUN', ''
 
 def workdir(doc, job, step):

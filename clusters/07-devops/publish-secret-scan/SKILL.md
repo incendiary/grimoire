@@ -23,22 +23,8 @@ infrastructure across a batch of repos.
 
 ## What to do
 
-### 1. Write `.gitleaks.toml`
-This is the config to commit:
-
-```toml
-title = "gitleaks config"
-
-[extend]
-useDefault = true
-
-
-[allowlist]
-paths = [
-  '''.gitleaks\.toml''',
-  '''\.git/''',
-]
-```
+### 1. `.gitleaks.toml`
+`bootstrap-security.sh` (step 3) writes the config to commit: the gitleaks default rules plus a short allowlist.
 
 A rule for corporate or client names contains those names, so keep it out of every repo.
 Copy `gitleaks-config-template.toml` from this skill directory to a local file such as

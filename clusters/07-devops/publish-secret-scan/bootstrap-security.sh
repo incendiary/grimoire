@@ -23,24 +23,29 @@ BRANCH="chore/secret-scanning"
 # The PR's commits are public on a public repo, so never use the global Git email.
 NOREPLY=$(gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"')
 WORK_DIR=$(mktemp -d)
-trap 'rm -rf "$WORK_DIR"' EXIT
+UNARCHIVED=""
+FAILED=""
+
+rearchive() {
+    [[ -n "$UNARCHIVED" ]] || return 0
+    echo "  Re-archiving $UNARCHIVED (unarchive it again to merge a PR) ..."
+    if ! gh repo archive "$UNARCHIVED" --yes; then
+        echo "  ERROR: could not re-archive $UNARCHIVED; archive it by hand" >&2
+        FAILED="$FAILED $UNARCHIVED"
+    fi
+    UNARCHIVED=""
+}
+trap 'rearchive; rm -rf "$WORK_DIR"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' HUP TERM
 
 echo "Bootstrap security infrastructure"
 echo "Repos: ${REPOS[*]}"
 echo "Work dir: $WORK_DIR"
 echo ""
 
-for REPO in "${REPOS[@]}"; do
-    echo "=== $REPO ==="
-
-    # Check if archived
-    IS_ARCHIVED=$(gh repo view "$REPO" --json isArchived --jq '.isArchived' 2>/dev/null || echo "false")
-
-    if [[ "$IS_ARCHIVED" == "true" ]]; then
-        echo "  Repo is archived — unarchiving ..."
-        gh repo unarchive "$REPO" --yes
-    fi
-
+# Runs in a subshell, so a failure here stops this repo only.
+open_pr() {
     # Clone
     REPO_NAME=$(basename "$REPO")
     CLONE_DIR="${WORK_DIR}/${REPO_NAME}"
@@ -91,12 +96,7 @@ YAML
         # Check untracked
         if [[ -z "$(git status --porcelain)" ]]; then
             echo "  No changes needed — files already present"
-            cd "$WORK_DIR"
-            if [[ "$IS_ARCHIVED" == "true" ]]; then
-                echo "  Re-archiving ..."
-                gh repo archive "$REPO" --yes
-            fi
-            continue
+            return 0
         fi
     fi
 
@@ -106,17 +106,60 @@ YAML
     git push -u origin "$BRANCH"
     gh pr create --head "$BRANCH" --title "chore: add secret scanning infrastructure" \
         --body "Adds a Gitleaks config and a secret-scan workflow. Existing files are kept."
+}
 
-    cd "$WORK_DIR"
+for REPO in "${REPOS[@]}"; do
+    echo "=== $REPO ==="
 
-    # Re-archive if it was archived
-    if [[ "$IS_ARCHIVED" == "true" ]]; then
-        echo "  Re-archiving (unarchive it again to merge the PR) ..."
-        gh repo archive "$REPO" --yes
+    # Look before changing anything: an earlier run may still be waiting for its PR to be merged.
+    rc=0
+    git ls-remote --exit-code "git@github.com:${REPO}.git" "refs/heads/$BRANCH" >/dev/null || rc=$?
+    if [[ $rc -eq 0 ]]; then
+        echo "  Skipped: branch $BRANCH already exists; merge or open its PR, or delete it, then re-run"
+        continue
+    fi
+    # ls-remote --exit-code returns 2 for "no such branch"; anything else means it could not look.
+    if [[ $rc -ne 2 ]] || ! PR_URL=$(gh pr list -R "$REPO" --head "$BRANCH" --state open --json url --jq '.[].url'); then
+        echo "  ERROR: could not check $REPO" >&2
+        FAILED="$FAILED $REPO"
+        continue
+    fi
+    if [[ -n "$PR_URL" ]]; then
+        echo "  Skipped: a PR is already open: $PR_URL"
+        continue
     fi
 
-    echo "  Done."
+    # Check if archived
+    IS_ARCHIVED=$(gh repo view "$REPO" --json isArchived --jq '.isArchived' 2>/dev/null || echo "false")
+
+    # Noted before unarchiving, so an interrupt at any point still re-archives.
+    if [[ "$IS_ARCHIVED" == "true" ]]; then
+        echo "  Repo is archived — unarchiving ..."
+        UNARCHIVED="$REPO"
+    fi
+
+    # Not "( ... ) || ...": that would switch set -e off inside the subshell.
+    set +e
+    (
+        set -e
+        if [[ "$IS_ARCHIVED" == "true" ]]; then gh repo unarchive "$REPO" --yes; fi
+        open_pr
+    )
+    rc=$?
+    set -e
+    rearchive
+
+    if [[ $rc -eq 0 ]]; then
+        echo "  Done."
+    else
+        echo "  ERROR: $REPO failed" >&2
+        FAILED="$FAILED $REPO"
+    fi
     echo ""
 done
 
+if [[ -n "$FAILED" ]]; then
+    echo "Bootstrap finished with failures:$FAILED" >&2
+    exit 1
+fi
 echo "Bootstrap complete."
