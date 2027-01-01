@@ -20,6 +20,12 @@ cat > "${TMP}/bin/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$GH_LOG"
 case "$*" in
+    "repo view o/arch"*isArchived*) echo true ;;
+    "pr create "*)
+        case "$(git remote get-url origin)" in
+            */arch-pr.git) exit 1 ;;
+            */arch-int.git) kill -TERM "$(cat "$GH_LOG.pid")" ;;
+        esac ;;
     "api user "*) echo "1+me@users.noreply.github.com" ;;
     "repo view "*isArchived*) echo false ;;
     "pr list "*tsv*) printf '1\tapp/dependabot\tpassing\n2\tapp/dependabot\tfailing\n3\tmy-dependabot\tstranger\n' ;;
@@ -82,6 +88,34 @@ assert "keeps an existing gitleaks config" test "$(git show origin/chore/secret-
 assert "adds the workflow" git cat-file -e origin/chore/secret-scanning:.github/workflows/secret-scan.yml
 assert "commits with the noreply address" test "$(git log -1 --format=%ae%ce origin/chore/secret-scanning)" = \
     "1+me@users.noreply.github.com1+me@users.noreply.github.com"
+
+# A failing or half-finished repo must be left archived, and must not stop the others.
+new_remote() { git clone -q --bare "${TMP}/remotes/o/r.git" "${TMP}/remotes/o/$1.git"; git -C "${TMP}/remotes/o/$1.git" branch -qD chore/secret-scanning; }
+for r in arch-push arch-pr arch-int good; do new_remote "$r"; done
+git clone -q --bare "${TMP}/remotes/o/r.git" "${TMP}/remotes/o/arch-again.git"
+printf '#!/bin/sh\nexit 1\n' > "${TMP}/remotes/o/arch-push.git/hooks/pre-receive"
+chmod +x "${TMP}/remotes/o/arch-push.git/hooks/pre-receive"
+bootstrap() {
+    : > "${GH_LOG}"; rc=0
+    # shellcheck disable=SC2016  # expanded by the inner shell
+    bash -c 'echo $$ > "$GH_LOG.pid"; exec bash "$@"' - "${DEVOPS}/publish-secret-scan/bootstrap-security.sh" "$@" > "${TMP}/out" 2>&1 || rc=$?
+}
+bootstrap o/arch-again o/good
+assert "existing branch: exits cleanly" test "${rc}" = 0
+assert "existing branch: says it was skipped" grep -q 'Skipped: branch chore/secret-scanning already exists' "${TMP}/out"
+assert "existing branch: changes nothing" test -z "$(grep -E '^repo (un)?archive o/arch-again' "${GH_LOG}")"
+assert "existing branch: later repos run" grep -q '^pr create' "${GH_LOG}"
+new_remote good2
+for r in arch-push arch-pr; do
+    bootstrap "o/$r" o/good2
+    assert "$r: exits non-zero" test "${rc}" != 0
+    assert "$r: re-archived" grep -q "^repo archive o/$r " "${GH_LOG}"
+    assert "$r: the next repo still runs" git -C "${TMP}/remotes/o/good2.git" rev-parse --verify chore/secret-scanning
+    git -C "${TMP}/remotes/o/good2.git" branch -qD chore/secret-scanning || true
+done
+bootstrap o/arch-int
+assert "interrupt: exits non-zero" test "${rc}" != 0
+assert "interrupt: re-archived" grep -q '^repo archive o/arch-int ' "${GH_LOG}"
 
 # --- publish ---
 echo "-----BEGIN RSA PRIVATE"" KEY-----" > key
