@@ -165,7 +165,11 @@ for branch in "${ALL_BRANCHES[@]}"; do
         printf "  [LOCAL-ONLY] %s — %d commit(s) — not pushed\n" "${branch}" "${ahead}"
     else
         READY+=("${branch}|${ahead}|${ref}")
-        printf "  [READY]      %s — %d commit(s)\n" "${branch}" "${ahead}"
+        unpushed=""
+        if [[ "${ref}" == "${branch}" ]]; then
+            unpushed=", $(git rev-list --count "origin/${branch}..${branch}") not pushed yet"
+        fi
+        printf "  [READY]      %s — %d commit(s)%s\n" "${branch}" "${ahead}" "${unpushed}"
     fi
 done
 

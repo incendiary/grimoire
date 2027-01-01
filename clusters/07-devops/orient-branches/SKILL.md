@@ -53,7 +53,7 @@ orient                  → verify final repo truth state post-resolution
 
 | Category | Condition | Auto-action (--resolve) |
 |----------|-----------|------------------------|
-| `READY` | ahead of main, no merge conflicts, no open PR | push + create PR |
+| `READY` | ahead of main, no merge conflicts, no open PR | push unpushed local commits (never forced) + create PR |
 | `LOCAL-ONLY` | not pushed to remote | push, then treat as READY |
 | `HAS-PR` | open PR exists | show PR status + CI state |
 | `CONFLICT` | merge conflict with main detected | surface + stop; needs manual |

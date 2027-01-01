@@ -141,6 +141,8 @@ bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --resolve > "${TMP}/o
 assert "remote-only commits: conflict found" grep -q 'CONFLICT.*behind-clash' "${TMP}/out"
 assert "remote-only commits: PR text comes from origin" grep -q -- '--head behind --title remote work --body - remote work' "${GH_LOG}"
 assert "local-ahead: pushed before the PR" test "$(git ls-remote origin refs/heads/ahead | cut -f1)" = "$(git rev-parse ahead)"
+assert "local-ahead: report counts unpushed commits" grep -q 'READY.* ahead — 1 commit(s), 1 not pushed yet$' "${TMP}/out"
+assert "level with origin: no unpushed count" grep -q 'READY.* behind — 1 commit(s)$' "${TMP}/out"
 assert "local-ahead: PR text" grep -q -- '--head ahead --title local work' "${GH_LOG}"
 assert "diverged: flagged" grep -q 'CONFLICT.*split.*DIVERGED' "${TMP}/out"
 assert "diverged: no PR" test -z "$(grep -- '--head split --title' "${GH_LOG}")"
