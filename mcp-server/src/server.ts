@@ -107,12 +107,14 @@ async function main(): Promise<void> {
     logger.info("startup", "Server connected via stdio — ready for requests");
 }
 
-// Global uncaught exception handler — log and continue if possible
+// After an uncaught exception the process state is unknown, so log and exit. Carrying on also
+// loops for ever when stderr is closed, because logging the error raises it again.
 process.on("uncaughtException", (error: Error) => {
-    logger.error("uncaught", `Uncaught exception (server still running)`, {
+    logger.error("uncaught", `Uncaught exception, exiting`, {
         error: error.message,
         stack: error.stack,
     });
+    process.exit(1);
 });
 
 process.on("unhandledRejection", (reason: unknown) => {
