@@ -65,8 +65,8 @@ gh release view --json tagName,name,isLatest,publishedAt
 Do not skip this step even if the project looks simple.
 
 ```bash
-find . -name "README*" -not -path "*/.git/*" | sort | \
-  xargs -I{} sh -c 'echo "=== {} ===" && cat {}'
+find . -name "README*" -type f -not -path "*/.git/*" \
+  -exec sh -c 'for f do printf "=== %s ===\n" "$f"; cat "$f"; done' sh {} +
 ```
 
 Extract every unchecked roadmap item (`- [ ]`). List them with their source file.
