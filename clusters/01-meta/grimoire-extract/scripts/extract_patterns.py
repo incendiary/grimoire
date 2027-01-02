@@ -33,7 +33,7 @@ from pathlib import Path
 DEFAULT_CONFIG = {
     "min_turns": 8,
     "min_pattern_count": 2,
-    "model": "claude-opus-4-5",
+    "model": "opus",
     "tool_result_trim": 500,
     "max_session_chars": 60000,
     # Multi-session aggregation (manual runs only — the Stop hook always
