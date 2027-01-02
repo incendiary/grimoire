@@ -119,6 +119,8 @@ If none are found the scripts exit 1 with a clear message.
   format, `pin_readme_version.sh` won't touch it: pass it with `--pattern`.
 - **A line must name the repo.** A bare `git checkout v1.0.0` on its own line is neither
   rewritten nor reported. An `origin` remote is required.
+- **A checkout must follow its clone directly.** `git clone ... && cd <repo> && git checkout v1.0.0`
+  works. With another folder name, or a `git fetch` in between, the ref is neither rewritten nor reported.
 - **Commit the README changes.** Running `pin_readme_version.sh` modifies files but
   does not commit. Stage and commit after verifying with `check_readme_version.sh`.
 - **Check script should run before `git commit`, not after.** Wire it into pre-commit
