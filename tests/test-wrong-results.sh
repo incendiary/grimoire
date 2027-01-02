@@ -79,4 +79,13 @@ bash "${TMP}/pick.sh" > "${TMP}/out"
 assert "picks the open checkbox" grep -q 'RA-2: open work' "${TMP}/out"
 assert "roadmap-plan layout gives items a checkbox" grep -q -- '- \[ \] R-<n>' "${ROOT}/clusters/01-meta/roadmap-plan/SKILL.md"
 
+# --- deps-integrity: npm lockfile ---
+fresh lock
+lock() {
+    printf '{"lockfileVersion":3,"packages":{"":{},"packages/a":{"version":"1.0.0"},"node_modules/a":{"link":true},"node_modules/b":{"integrity":"%s"}}}' "$1" > package-lock.json
+    bash "${DEVOPS}/deps-integrity/check-lockfile-integrity.sh"
+}
+assert "workspace links pass" lock sha512-abc
+assert "a sha1 hash fails" bash -c "$(declare -f lock); DEVOPS='${DEVOPS}'; ! lock sha1-abc"
+
 exit "${failed}"

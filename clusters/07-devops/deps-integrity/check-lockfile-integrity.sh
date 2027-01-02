@@ -127,11 +127,11 @@ if "packages" in data:
     for name, info in pkgs.items():
         if not isinstance(info, dict):
             continue
-        # Skip the root package entry (empty name key)
-        if name == "":
+        # Only installed packages have a hash: skip the root, workspace folders and links
+        if "node_modules/" not in name or info.get("link"):
             continue
         total_ref[0] += 1
-        if "integrity" not in info:
+        if not any(h.startswith("sha512-") for h in info.get("integrity", "").split()):
             missing.append(name)
 # lockfile v1: top-level "dependencies" key
 elif "dependencies" in data:
@@ -154,11 +154,11 @@ PYEOF
     info "Total packages in lockfile: $TOTAL"
 
     if [[ "$MISSING_COUNT" -eq 0 ]]; then
-        pass "All $TOTAL packages have integrity fields"
+        pass "All $TOTAL packages have sha512 integrity fields"
     else
-        fail "$MISSING_COUNT of $TOTAL packages are missing integrity fields"
+        fail "$MISSING_COUNT of $TOTAL packages have no sha512 integrity field"
         echo ""
-        echo "  Packages without integrity hashes:"
+        echo "  Packages without a sha512 hash:"
         while IFS= read -r line; do
             if [[ "$line" == PKG=* ]]; then
                 echo "    ${line#PKG=}"
