@@ -36,8 +36,8 @@ jobs:
       matrix:
         configuration: [Debug, Release]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "8.0.x"   # adjust to target framework
       - run: dotnet restore
@@ -50,10 +50,10 @@ jobs:
   secret-scan:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v2
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
@@ -88,12 +88,12 @@ Copy the chosen template to `.github/workflows/ci.yml` in the target project.
 
 2. **Update `global.json` if present:**
    ```json
-   { "sdk": { "version": "8.0.x", "rollForward": "latestMinor" } }
+   { "sdk": { "version": "8.0.100", "rollForward": "latestMinor" } }
    ```
 
 3. **Pin .NET version in CI template:**
    ```yaml
-   - uses: actions/setup-dotnet@v4
+   - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
      with:
        dotnet-version: "8.0.x"
    ```
