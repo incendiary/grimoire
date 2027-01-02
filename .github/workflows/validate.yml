@@ -90,6 +90,9 @@ jobs:
       - name: Nothing is published, merged or deleted without approval
         if: ${{ !cancelled() }}
         run: bash tests/test-ask-before-publishing.sh
+      - name: Checks and updaters report what they found and change only that
+        if: ${{ !cancelled() }}
+        run: bash tests/test-wrong-results.sh
       - name: Every Type:action SKILL.md must be registered or excluded in registry
         if: ${{ !cancelled() }}
         run: |

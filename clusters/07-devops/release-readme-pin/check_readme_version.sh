@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # check_readme_version.sh
-# Asserts that all README version pins match the current release version.
+# Asserts that all README version pins of this repo match the current release version.
 # Exits 0 if all pins are correct. Exits 1 and prints mismatches if not.
 #
 # Designed to run as:
@@ -53,6 +53,12 @@ fi
 echo "  Expected version : $VERSION  (from $VERSION_SOURCE)"
 echo ""
 
+ORIGIN_URL=$(git remote get-url origin 2>/dev/null) || {
+    echo "  [ERROR] No origin remote: cannot tell which README lines name this repo."
+    exit 1
+}
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # ── Find README files ─────────────────────────────────────────────────────
 READMES=()
 while IFS= read -r _line; do READMES+=("$_line"); done < <(find . -name "README*" -not -path "*/.git/*" -not -path "*/node_modules/*" | sort)
@@ -60,33 +66,10 @@ while IFS= read -r _line; do READMES+=("$_line"); done < <(find . -name "README*
 FAILED=false
 
 for readme in "${READMES[@]}"; do
-    # Look for stale pins: @main, @master, @vX.Y.Z where X.Y.Z != current
-    STALE_LINES=""
-
-    while IFS= read -r line; do
-        # Check for @main or @master
-        if grep -qE '@(main|master)\b' <<< "$line"; then
-            STALE_LINES+="  $line"$'\n'
-            continue
-        fi
-        # Check for @vX.Y.Z that doesn't match current version
-        if grep -qE '@v[0-9]+\.[0-9]+\.[0-9]+' <<< "$line"; then
-            if ! grep -qF "@${VERSION}" <<< "$line"; then
-                STALE_LINES+="  $line"$'\n'
-            fi
-        fi
-        # Check for 'clone -b main/master' or 'checkout main/master'
-        if grep -qE '(-b|checkout) (main|master)\b' <<< "$line"; then
-            STALE_LINES+="  $line"$'\n'
-            continue
-        fi
-        # Check for 'clone -b vX.Y.Z' or 'checkout vX.Y.Z' that doesn't match
-        if grep -qE '(-b|checkout) v[0-9]+\.[0-9]+\.[0-9]+' <<< "$line"; then
-            if ! grep -qF "${VERSION}" <<< "$line"; then
-                STALE_LINES+="  $line"$'\n'
-            fi
-        fi
-    done < "$readme"
+    # A stale line is one that pin_readme_version.sh would change
+    # shellcheck disable=SC2094  # both ends only read the file
+    STALE_LINES=$(python3 "${SCRIPT_DIR}/repin.py" "$VERSION" "$ORIGIN_URL" < "$readme" |
+        { diff "$readme" - || true; } | sed -n 's/^< /  /p')
 
     if [[ -n "$STALE_LINES" ]]; then
         echo "  [FAIL] $readme — stale version pin(s):"

@@ -102,13 +102,16 @@ only format.
 # Roadmap
 ## Intent          one paragraph: what the project is for, what this plan serves
 ## Decisions       | Date | Decision | Why |
-## Sequence        item IDs in order, grouped into PRs, with the PR title for each
+## Sequence        grouped into PRs with the PR title; one `- [ ] R-<n>: title` line per item
 ## Agent rules     the stop conditions below, verbatim
 ## Items           the ### items, scheduled first, then ideas
 ```
 
 Also write the dated review the plan came from (`docs/review-YYYY-MM-DD.md`), and move any
 superseded roadmap into an archive file rather than deleting it.
+
+The `## Sequence` checkboxes are the only status: `roadmap` picks the first open one and
+`roadmap-sync` ticks it after the merge.
 
 ### Agent rules (copy into every roadmap)
 

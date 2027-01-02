@@ -11,6 +11,8 @@ Usage:
     python3 generate_stubs.py --input patterns.json --output-dir ~/.claude/proposed-skills
 """
 
+from __future__ import annotations
+
 import argparse
 
 REVIEW_THRESHOLD = 20
@@ -21,6 +23,10 @@ from pathlib import Path
 from datetime import datetime
 
 STUB_TEMPLATE = """\
+---
+name: {skill_name}
+description: "{description}"
+---
 # {skill_name}
 
 > **Status:** PROPOSED — review before promoting to ~/.claude/skills/
@@ -76,18 +82,18 @@ def slugify(name: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "unnamed-skill"
 
 
-def write_stub(pattern: dict, output_dir: Path) -> Path:
+def write_stub(pattern: dict, output_dir: Path) -> Path | None:
+    """Write a stub and return its path, or None if one already exists."""
     skill_name = slugify(pattern.get("proposed_skill_name", "unnamed-skill"))
     skill_dir = output_dir / skill_name
     skill_dir.mkdir(parents=True, exist_ok=True)
 
     stub_path = skill_dir / "SKILL.md"
-    # Don't overwrite an existing stub that's been manually edited
+    # Never overwrite: the stub may have been edited by hand
     if stub_path.exists():
-        existing = stub_path.read_text()
-        if "Status:** PROPOSED" not in existing:
-            print(f"  SKIP: {stub_path} exists and appears manually edited.", file=sys.stderr)
-            return stub_path
+        print(f"  SKIP: {stub_path} exists; pattern not written: {pattern.get('summary', '')}",
+              file=sys.stderr)
+        return None
 
     occurring_sessions = pattern.get("occurring_sessions")
     if occurring_sessions and occurring_sessions > 1:
@@ -99,8 +105,13 @@ def write_stub(pattern: dict, output_dir: Path) -> Path:
     confidence = pattern.get("confidence")
     confidence_str = f"{confidence:.2f}" if isinstance(confidence, (int, float)) else "not scored"
 
+    # One line, no quotes or backslashes, and within the length check-frontmatter.sh allows
+    purpose = " ".join(str(pattern.get("proposed_skill_purpose", "")).split())
+    purpose = re.sub(r'["\\]', "", purpose)[:900]
+
     content = STUB_TEMPLATE.format(
         skill_name=skill_name,
+        description=f"Proposed skill, not yet reviewed. {purpose} Use when: to be filled in before promotion.",
         date=datetime.now().strftime("%Y-%m-%d"),
         pattern_type=pattern.get("type", "unknown"),
         count=pattern.get("count", "?"),
@@ -123,7 +134,7 @@ def write_stub(pattern: dict, output_dir: Path) -> Path:
     return stub_path
 
 
-def write_session_summary(result: dict, output_dir: Path):
+def write_session_summary(result: dict, output_dir: Path, written: int = 0):
     """Write a top-level summary of the session analysis."""
     stats = result.get("session_stats", {})
     patterns = result.get("patterns", [])
@@ -139,7 +150,7 @@ def write_session_summary(result: dict, output_dir: Path):
         f"- Project: {stats.get('dominant_project', 'unknown')}",
         f"- Themes: {', '.join(stats.get('session_themes', [])) or 'none identified'}",
         f"",
-        f"## Patterns above threshold ({len(patterns)} stubs generated)",
+        f"## Patterns above threshold ({written} stubs generated)",
     ]
     for p in patterns:
         lines.append(f"- `{p.get('proposed_skill_name', '?')}` ({p.get('type', '?')}, {p.get('count', '?')}x): {p.get('summary', '')}")
@@ -162,17 +173,20 @@ def main():
     parser = argparse.ArgumentParser(description="Generate SKILL.md stubs from detected patterns")
     parser.add_argument("--input", type=Path, help="JSON input file (default: stdin)")
     parser.add_argument("--output-dir", type=Path,
-                        default=Path.home() / ".claude" / "proposed-skills",
-                        help="Directory to write stubs into")
+                        help="Directory to write stubs into (default: output_dir in config.json)")
     args = parser.parse_args()
 
-    if args.input:
-        with args.input.open() as f:
-            result = json.load(f)
-    else:
-        result = json.load(sys.stdin)
+    raw = args.input.read_text() if args.input else sys.stdin.read()
+    if not raw.strip():  # the pipeline's exit status is this script's, so pass the failure on
+        print("ERROR: no input from extract_patterns.py; see its messages above.", file=sys.stderr)
+        sys.exit(1)
+    result = json.loads(raw)
+    if not result:  # no session was long enough to analyse
+        return
 
-    output_dir = args.output_dir.expanduser()
+    config_file = Path(__file__).resolve().parent.parent / "config.json"
+    config = json.loads(config_file.read_text()) if config_file.exists() else {}
+    output_dir = (args.output_dir or Path(config.get("output_dir", "~/.claude/proposed-skills"))).expanduser()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     queued = [d for d in output_dir.iterdir() if d.is_dir()]
@@ -190,11 +204,20 @@ def main():
 
     print(f"Generating {len(patterns)} stub(s) in {output_dir}", file=sys.stderr)
 
+    taken: set[str] = set()
+    written = 0
     for pattern in patterns:
-        stub_path = write_stub(pattern, output_dir)
-        print(f"  WROTE: {stub_path}")
+        base = name = slugify(pattern.get("proposed_skill_name", "unnamed-skill"))
+        n = 2
+        while name in taken:  # two patterns, one slug: keep both
+            name, n = f"{base}-{n}", n + 1
+        taken.add(name)
+        stub_path = write_stub({**pattern, "proposed_skill_name": name}, output_dir)
+        if stub_path:
+            written += 1
+            print(f"  WROTE: {stub_path}")
 
-    summary_path = write_session_summary(result, output_dir)
+    summary_path = write_session_summary(result, output_dir, written)
     print(f"  SUMMARY: {summary_path}")
 
 

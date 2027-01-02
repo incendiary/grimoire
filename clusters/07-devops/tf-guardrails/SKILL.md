@@ -76,9 +76,9 @@ any infrastructure session where checkov scan results are evaluated.
 - The `.terraform.lock.hcl` file is environment-specific if not locked for multiple
   platforms. Lock for both `linux_amd64` (CI) and `darwin_amd64` (local dev).
 
-### Suggested scripts
-- `tf-guardrails/check-provider-compat.sh` — extracts `required_providers` from all modules in use
-  and reports any overlapping constraint conflicts
+### Commands
+- `terraform init -backend=false` fails and names the provider when constraints cannot all be met
+- `terraform providers` shows which configuration or module requires each constraint
 
 ## 2. AWS provider syntax
 

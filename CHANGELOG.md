@@ -14,6 +14,7 @@ workflow.
 
 ### Removed
 
+- `docker-publish.sh` and `docker-test.sh` (replaced by a GitHub Actions example in `release-docker-ghcr`), `check-provider-compat.sh` (use `terraform init` and `terraform providers`), `scripts/release-backfill.sh`, and the MCP server's log rotation.
 - Per-skill `README.md` files (3,131 lines duplicating `SKILL.md`), cluster READMEs, `docs/skill-readme-template.md`, the roadmap collection tooling (`roadmap-collect.sh`, `check-roadmap-sync.sh`, its pre-commit hook and CI step), finished discoverability task briefs, and speculative roadmap items in `SKILL.md` files. `ROADMAP.md` now lists open work directly; `SKILLS.md` is the index.
 - `orient-authored-repos` (replaced by a `gh repo list --source` line in global CLAUDE.md), `grimoire-find`, `plan-environment`, `ci-tests`; `review-ios-signing` moved to `archive/`; empty `04-security` cluster.
 - `PROJECT-WORKFLOWS.md` (replaced by the pathway tables and a short README summary).
@@ -28,6 +29,11 @@ workflow.
 
 ### Fixed
 
+- `release-readme-pin`: pinning changed nothing on macOS yet reported success. It now edits only lines that name the repo.
+- `roadmap-sync`: one shared word no longer matches an item, `--apply` needs item numbers, and it reads `ROADMAP.md` by default.
+- `orient-branches`: compares with `origin/main`, reports squash-merged branches as `MERGED`, and pushes a local-only branch once.
+- `deps-integrity`: npm workspaces no longer fail the lockfile check, and hashes other than SHA-512 no longer pass it.
+- `grimoire-extract`: one unreadable session no longer loses the rest, and existing stubs are not overwritten.
 - `install-jetbrains.sh` writes Junie's `~/.junie/mcp/mcp.json` with the `mcpServers` key. It no longer picks other paths.
 - VS Code prompt file locations are written as an object, and an array from an earlier run is converted.
 - Trailing-comma handling no longer edits text inside strings, and the uninstaller reports a file it cannot read.

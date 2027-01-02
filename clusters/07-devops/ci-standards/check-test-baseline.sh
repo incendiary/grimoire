@@ -28,7 +28,7 @@ if [ -d .github/workflows ]; then
   CI_FILES=$(find .github/workflows -name '*.yml' -o -name '*.yaml' 2>/dev/null)
   if [ -n "$CI_FILES" ]; then
     # Check if any workflow has a test step
-    if grep -rlq 'test\|pytest\|vitest\|jest\|dotnet test\|go test\|cargo test' .github/workflows/ 2>/dev/null; then
+    if grep -rlqE '(^|[^[:alpha:]])(tests?|unittest|pytest|vitest|jest)([^[:alpha:]]|$)' .github/workflows/ 2>/dev/null; then
       check_pass "CI workflow with test step found"
     else
       check_fail "CI workflows exist but no test step detected"

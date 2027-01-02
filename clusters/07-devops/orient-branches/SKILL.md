@@ -43,6 +43,7 @@ orient-branches        → categorise all branches
 [CONFLICT branches]           → surface diff summary for manual decision
 [HAS-PR branches]             → show open PR status + merge readiness
 [STALE branches]              → list for pruning decision
+[MERGED branches]             → report only (squash-merged already)
         ↓
 orient                  → verify final repo truth state post-resolution
 ```
@@ -58,6 +59,7 @@ orient                  → verify final repo truth state post-resolution
 | `HAS-PR` | open PR exists | show PR status + CI state |
 | `CONFLICT` | merge conflict with main detected | surface + stop; needs manual |
 | `STALE` | zero commits ahead of main | list for deletion decision |
+| `MERGED` | commits ahead, but merging them would change nothing (squash-merged) | report only; never pushed or deleted |
 
 ---
 
@@ -87,7 +89,7 @@ and `gh pr create --head <branch>`, with the title and body taken from its commi
 - Never `git push --force` to resolve divergence without user confirmation
 - Do not squash a branch into main directly — always via PR
 - If a branch name has no clear semantic meaning, show commits before acting
-- `main` is the canonical target; check for `master` as fallback
+- `main` is the canonical target; check for `master` as fallback. Comparisons use `origin/main`, so a stale local `main` does not matter. An unpushed branch already in local `main` is `STALE`, never pushed; a pushed one is judged against `origin/main` only
 - Conflict detection uses `git merge-tree --write-tree` (git 2.38 or later), which never touches the working tree; on older git every branch shows as `CONFLICT`
 
 ---

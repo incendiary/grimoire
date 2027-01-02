@@ -111,7 +111,7 @@ if [[ "$STAGED_ONLY" == "true" ]]; then
         exit 2
     fi
     STAGED_PY=()
-    while IFS= read -r _line; do STAGED_PY+=("$_line"); done < <(git diff --cached --name-only -- '*.py' 2>/dev/null)
+    while IFS= read -r _line; do STAGED_PY+=("$_line"); done < <(git diff --cached --name-only --diff-filter=ACMR -- '*.py' 2>/dev/null)
     if [[ ${#STAGED_PY[@]} -eq 0 ]]; then
         echo "[lint-gate] no staged Python files — nothing to check"
         exit 0

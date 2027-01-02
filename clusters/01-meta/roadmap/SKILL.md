@@ -72,7 +72,7 @@ fi
 # 2) Otherwise pick first open cluster item that is not marked requires real session
 cluster_choice=$(awk '
   /^### / {cluster=$0; sub(/^### /, "", cluster)}
-  /^- \*\*/ {
+  /^- \[ \]/ {
     line=$0
     l=tolower(line)
     if (l !~ /requires real session/ && l !~ /requires real usage/) {
