@@ -50,7 +50,7 @@ done
 
 detect_mcp_support() {
     # Check if VS Code has MCP enabled in User settings
-    # Look for mcp.access setting; if it's "none", MCP is disabled
+    # Look for chat.mcp.access setting; if it's "none", MCP is disabled
     local settings_path=""
     case "$(uname -s)" in
         Darwin)
@@ -70,8 +70,8 @@ detect_mcp_support() {
         return 0  # assume supported if we can't check
     fi
 
-    # Check for mcp.access setting; if it's "none", MCP is disabled
-    if grep -q '"mcp.access".*"none"' "${settings_path}" 2>/dev/null; then
+    # Check for chat.mcp.access setting; if it's "none", MCP is disabled
+    if grep -q '"chat\.mcp\.access"[[:space:]]*:[[:space:]]*"none"' "${settings_path}" 2>/dev/null; then
         return 1  # MCP not supported
     fi
 
@@ -86,7 +86,7 @@ echo ""
 # --- Pre-flight: Check MCP support ---
 if [[ "${PROMPT_FILES_ONLY}" != "true" ]]; then
     if ! detect_mcp_support; then
-        echo "⚠ WARNING: MCP is disabled in your VS Code settings (mcp.access = 'none')"
+        echo "⚠ WARNING: MCP is disabled in your VS Code settings (chat.mcp.access = 'none')"
         echo ""
         echo "This usually means your organization restricts MCP. The MCP server won't start,"
         echo "and attempting to register it can break VS Code tool execution."
@@ -131,9 +131,12 @@ fi
 
 # --- Step 2/1: Generate prompt files ---
 echo "[2/5] Generating prompt files..."
-cd "${SCRIPT_DIR}"
-bash build.sh --clean
-echo "  ✓ Prompt files generated"
+if [[ "${DRY_RUN}" == "true" ]]; then
+    echo "  [dry-run] Would regenerate ${SCRIPT_DIR}/prompts"
+else
+    bash "${SCRIPT_DIR}/build.sh" --clean
+    echo "  ✓ Prompt files generated"
+fi
 
 # --- Step 3: Detect VS Code config directory ---
 echo "[3/5] Detecting VS Code config..."
@@ -190,7 +193,7 @@ console.log(JSON.stringify(config, null, '\t'));
         else
             write_mcp_config() {
                 if [[ -f "${MCP_PATH}" ]]; then backup_file "${MCP_PATH}"; fi
-                "${NODE_BIN}" -e "
+                "${NODE_BIN}" -e "${JSONC_JS}
 const fs = require('fs');
 const mcpPath = process.argv[1];
 const serverJsPath = process.argv[2];
@@ -200,8 +203,7 @@ let existing = {};
 try {
     if (fs.existsSync(mcpPath)) {
         const raw = fs.readFileSync(mcpPath, 'utf8');
-        const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '\$1');
-        existing = JSON.parse(cleaned.trim() || '{}');
+        existing = parseJsonc(raw);
     }
 } catch (e) {
     console.error('  ERROR: cannot parse mcp.json (it may contain comments), so it was not changed: ' + e.message);
@@ -254,11 +256,11 @@ fi
 echo "[5/5] Configuring prompt files (settings.json)..."
 echo ""
 
-PROMPT_CONFIG=$(node -e "
+PROMPT_CONFIG=$("${NODE_BIN}" -e "
 const config = {
-    'chat.promptFilesLocations': [
-        { path: process.argv[1] }
-    ]
+    'chat.promptFilesLocations': {
+        [process.argv[1]]: true
+    }
 };
 console.log(JSON.stringify(config, null, 4));
 " "${SCRIPT_DIR}/prompts")
@@ -282,7 +284,7 @@ else
         echo "  No changes written."
     else
         merge_settings() {
-            node -e "
+            "${NODE_BIN}" -e "${JSONC_JS}
 const fs = require('fs');
 const settingsPath = process.argv[1];
 const promptsPath = process.argv[2];
@@ -290,8 +292,7 @@ const promptsPath = process.argv[2];
 let existing = {};
 try {
     const raw = fs.readFileSync(settingsPath, 'utf8');
-    const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '\$1');
-    existing = JSON.parse(cleaned.trim() || '{}');
+    existing = parseJsonc(raw);
 } catch (e) {
     console.error('  ERROR: cannot parse settings.json (it may contain comments), so it was not changed: ' + e.message);
     console.error('  Add this to it by hand:');
@@ -304,27 +305,18 @@ if (existing.mcp?.servers?.grimoire) {
     console.log('  ℹ Removed the legacy grimoire server from the \"mcp\" key in settings.json');
 }
 
-// Deep merge: chat.promptFilesLocations
-// VS Code accepts two formats: array (1.100+ recommended) or legacy object
-// Detect existing format and extend in-kind.
-const rawLocations = existing['chat.promptFilesLocations'];
-if (Array.isArray(rawLocations)) {
-    const alreadyHasPrompts = rawLocations.some(
-        entry => (typeof entry === 'string' ? entry : entry.path) === promptsPath
-    );
-    if (!alreadyHasPrompts) {
-        rawLocations.push({ path: promptsPath });
-    }
-    existing['chat.promptFilesLocations'] = rawLocations;
-} else if (rawLocations !== null && typeof rawLocations === 'object') {
-    // Object format — add key if not already present
-    if (!(promptsPath in rawLocations)) {
-        rawLocations[promptsPath] = true;
-    }
-    existing['chat.promptFilesLocations'] = rawLocations;
-} else {
-    existing['chat.promptFilesLocations'] = [{ path: promptsPath }];
+// chat.promptFilesLocations is an object of path to boolean. VS Code ignores an array,
+// which earlier versions of this script wrote, so convert one and keep its entries.
+let locations = existing['chat.promptFilesLocations'];
+if (Array.isArray(locations)) {
+    locations = Object.fromEntries(locations
+        .map(entry => [typeof entry === 'string' ? entry : entry?.path, true])
+        .filter(([path]) => path));
+} else if (!locations || typeof locations !== 'object') {
+    locations = {};
 }
+if (!(promptsPath in locations)) locations[promptsPath] = true;
+existing['chat.promptFilesLocations'] = locations;
 
 fs.writeFileSync(settingsPath, JSON.stringify(existing, null, 4) + '\n');
 console.log('  ✓ settings.json updated — prompt file path registered');

@@ -28,6 +28,12 @@ workflow.
 
 ### Fixed
 
+- `install-jetbrains.sh` writes Junie's `~/.junie/mcp/mcp.json` with the `mcpServers` key. It no longer picks other paths.
+- VS Code prompt file locations are written as an object, and an array from an earlier run is converted.
+- Trailing-comma handling no longer edits text inside strings, and the uninstaller reports a file it cannot read.
+- The installer reads `chat.mcp.access`; `--dry-run` builds nothing; a relative `--mcp-path` is relative to your directory.
+- `install-all.sh` keeps a private skill that reuses a retired name; `uninstall-all.sh` no longer fails on bash 5 with nothing to remove.
+- MCP server: one unreadable `SKILL.md` drops only that tool and health reports `degraded`; tools require an absolute `workingDirectory`; an uncaught exception ends the process; `zod` is declared.
 - `orient`: the README listing command could run shell commands hidden in a file name in a cloned repo.
 - `grimoire-extract` uses the `opus` alias, because Claude Opus 4.5 is due to be retired on 22 January 2027.
 - Scripts pass ShellCheck 0.12.0. Eight scripts piped into `grep -q` under `pipefail`, so a match could occasionally be read as a failure; they now use here-strings. `install-all.sh` uses the portable `cp -R`.
