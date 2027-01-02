@@ -78,6 +78,7 @@ workflow.
 - `review-skill` checks for commands that run on load, frontmatter hooks and `allowed-tools`, and records the commit it reviewed.
 - `plan-decompose` writes nothing before approval and gives worktree agents paths they can read; `plan-model-tier` asks about destructive work first.
 - `roadmap-plan`: the checker now reports an empty field before a bulleted label, and ignores headings inside code fences.
+- `deps-integrity` recommends `uv sync --locked`, corrects when pip checks hashes, and reads provenance from the attestation itself.
 
 ### Added
 

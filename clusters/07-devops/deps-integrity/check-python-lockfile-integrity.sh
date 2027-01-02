@@ -119,8 +119,8 @@ if $HAS_UV; then
         pass "uv.lock contains sha256 hashes ($HASH_COUNT entries)"
     fi
 
-    echo "  Enforcement command: uv sync --frozen"
-    echo "  (uv sync without --frozen may update the lockfile in CI)"
+    echo "  Enforcement command: uv sync --locked"
+    echo "  (uv sync without --locked may update the lockfile in CI)"
     echo ""
 fi
 
@@ -339,8 +339,8 @@ PYEOF
 
         echo ""
         echo "  Enforcement command: pip install --require-hashes -r requirements.txt"
-        echo "  WARNING: pip install -r requirements.txt does NOT verify hashes even"
-        echo "  if --hash annotations are present. The --require-hashes flag is mandatory."
+        echo "  pip checks hashes by itself when a requirement has one; the flag makes"
+        echo "  the install fail when none does."
         echo ""
 
         # pip version check
@@ -424,7 +424,7 @@ else
         echo ""
         echo "  Remediation: replace 'pip install -r requirements.txt' with"
         echo "    'pip install --require-hashes -r requirements.txt'"
-        echo "  Or switch to poetry install / pipenv install --deploy / uv sync --frozen"
+        echo "  Or switch to poetry install / pipenv install --deploy / uv sync --locked"
     else
         pass "No CI files use bare 'pip install' without --require-hashes"
     fi
@@ -435,8 +435,8 @@ else
         for f in "${UV_NO_FROZEN_FILES[@]}"; do
             echo "    $f"
         done
-        echo "         'uv sync' without --frozen may update uv.lock in CI."
-        echo "         Use: uv sync --frozen"
+        echo "         'uv sync' without --locked may update uv.lock in CI."
+        echo "         Use: uv sync --locked"
     fi
 fi
 
