@@ -288,8 +288,6 @@ review-codebase  → run all 8 phases
         ↓
 [produce REVIEW.md + action roadmap]
         ↓
-roadmap-sync              → move roadmap items to dedicated file if >15 items
-        ↓
 plan-decompose           → (optional) chunk action items for multi-session execution
         ↓
 plan-verify           → verify the review is complete against the phase checklist
