@@ -11,7 +11,7 @@ description: "Generates a standard Python GitHub Actions workflow with ruff lint
 
 ## Description
 Generates a standardised Python CI workflow: ruff lint and format, pytest with coverage,
-and secret scanning. Used across htb-canvas, Slice-N-Dice, bgp_rogue, DNSResolver, and others.
+and secret scanning.
 
 Invoke when: adding CI to a Python repo, or when asked to create a GitHub Actions workflow
 for a Python project.
@@ -114,7 +114,7 @@ jobs:
 ```
 
 ## Gotchas
-- `burps` (Jython Burp extension) — do not add ruff; use Jython-only config above
+- Jython Burp extensions — do not add ruff; use Jython-only config above
 - Coverage upload requires `CODECOV_TOKEN` set as a GitHub Actions secret
 - Some projects use `requirements.txt` rather than `pyproject.toml` — use `ci-requirements-only.yml`
 - Pylint `too-many-locals` and unused import errors will fail CI if not pre-fixed — run the `py-lint` gate (`lint-gate.sh`) locally before pushing

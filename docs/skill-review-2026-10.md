@@ -67,7 +67,7 @@ is signal; one noisy session is not).
 | CI gates, status polling | 188 | 53 | Covered: `ci-local`; CI watching is a Claude Code feature (PR monitor). |
 | Roadmap add/edit | 83 | 31 | Covered, and partly the R2 creep itself. |
 | Context, handoff, session state | 49 | 25 | Covered: `plan-decompose`, Claude Code compaction and memory. |
-| Project-specific (grimoire, Chorus, RubricAI, HopStock) | 166 | 32 | Belongs in those repos' CLAUDE.md, not skills. |
+| Project-specific (grimoire, HopStock) | 166 | 32 | Belongs in those repos' CLAUDE.md, not skills. |
 | Skill scaffolding, MCP, docs, misc | 257 | 51 | Noise or covered (`skill-creator`, one-offs). |
 
 After this review the 1,798 stubs were moved to the macOS Trash

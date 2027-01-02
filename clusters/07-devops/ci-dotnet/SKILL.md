@@ -11,7 +11,6 @@ description: "Generates a standard GitHub Actions CI workflow for a .NET or C# r
 
 ## Description
 Generates a standardised .NET CI workflow: build, test, format check, and secret scanning.
-Used across WindowsServiceTemplate, QueuserAPC, IncendiaryService, EarlyWorm, csharp-shellcode-runner.
 
 Invoke when: adding CI to a C# or .NET repo, or when asked to create a GitHub Actions
 workflow for a .NET project.
