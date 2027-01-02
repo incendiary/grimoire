@@ -71,16 +71,16 @@ This is the **false saving** — apparent economy that creates hidden tax.
 
 Ask these in order. The first "yes" you hit often decides it.
 
-1. **Can a machine prove it's done right?** (test suite, types, lint, compiler)
-   - Yes → lean cheaper. The gate protects you.
+1. **Is it destructive or wide?** (deletes, moves, changes contracts, irreversible)
+   - Yes → stronger model.
    - No → proceed to next question.
 
 2. **Can it be "wrong but green"?** (subtle correctness, doc facts, test quality, loosened assertions)
    - Yes → go stronger. The model *is* the gate.
    - No → proceed to next question.
 
-3. **Is it destructive or wide?** (deletes, moves, changes contracts, irreversible)
-   - Yes → stronger model.
+3. **Can a machine prove it's done right?** (test suite, types, lint, compiler)
+   - Yes → lean cheaper. The gate protects you.
    - No → proceed to next question.
 
 4. **Is the spec exact or ambiguous?** (line numbers vs. "improve performance")

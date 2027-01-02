@@ -75,6 +75,8 @@ the files.
 
 ### Step 3 — Write task files
 
+Get the yes in step 5 first; write nothing before it.
+
 For each chunk, write a file to the output directory:
 
 **Filename:** `NN-short-name.md` (zero-padded index, e.g. `01-meta-scripts.md`)
@@ -205,7 +207,8 @@ spot clashes), and a `Done when` list of commands that prove the result.
 brief (exact wording, exact commands); sonnet when the agent must read code and write; opus
 for merges where capability could be silently lost, and for reviewing large diffs.
 
-**Dispatch:** one git worktree per agent, so parallel agents never share a checkout. The
+**Dispatch:** one git worktree per agent, so parallel agents never share a checkout. A new
+worktree lacks uncommitted files, including the task files, so give absolute paths to them. The
 prompt is fixed: read the shared conventions, read your task file, execute it, do not
 push, finish with the return signal. If an agent needs context the brief lacks, fix the
 brief, not the prompt.
