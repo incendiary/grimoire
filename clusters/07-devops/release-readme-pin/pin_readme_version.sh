@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # pin_readme_version.sh
-# Rewrites README install instructions to pin the current release version.
+# Rewrites README install instructions that name this repo to pin the current release version.
 # Replaces references to 'main', 'master', or any older vX.Y.Z tag with the
 # current version detected from VERSION file, git tag, or pyproject.toml.
 #
@@ -87,6 +87,12 @@ echo "  Version  : $VERSION  (from $VERSION_SOURCE)"
 $DRY_RUN && echo "  Mode     : DRY RUN — no files will be changed"
 echo ""
 
+ORIGIN_URL=$(git remote get-url origin 2>/dev/null) || {
+    echo "  [ERROR] No origin remote: cannot tell which README lines name this repo."
+    exit 1
+}
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
 # ── Find README files ─────────────────────────────────────────────────────
 READMES=()
 while IFS= read -r _line; do READMES+=("$_line"); done < <(find . -name "README*" -not -path "*/.git/*" -not -path "*/node_modules/*" | sort)
@@ -96,19 +102,9 @@ if [[ ${#READMES[@]} -eq 0 ]]; then
     exit 0
 fi
 
-# ── Patterns to rewrite ────────────────────────────────────────────────────
-# Each pattern is a sed expression.
-# Order matters — more specific patterns first.
-#
-# Patterns handled:
-#   git clone -b main          → git clone -b v1.2.9
-#   git clone -b master        → git clone -b v1.2.9
-#   git clone -b v1.0.0        → git clone -b v1.2.9
-#   @main                      → @v1.2.9
-#   @master                    → @v1.2.9
-#   @v1.0.0                    → @v1.2.9
-#   checkout main              → checkout v1.2.9
-#   checkout master            → checkout v1.2.9
+# ── Rewrite ───────────────────────────────────────────────────────────────
+# repin.py moves @ref, "-b ref" and "checkout ref" (main, master or vX.Y.Z) to
+# the current version, only on lines that name this repo (owner/repo).
 
 # shellcheck disable=SC2016  # \& is a sed backreference, not a shell expression
 ESC_VER=$(printf '%s\n' "$VERSION" | sed 's/[[\.*^$()+?{|]/\\&/g')
@@ -116,36 +112,22 @@ ESC_VER=$(printf '%s\n' "$VERSION" | sed 's/[[\.*^$()+?{|]/\\&/g')
 CHANGED=0
 
 for readme in "${READMES[@]}"; do
-    # Build sed script
+    # Any user-supplied --pattern expressions, with the VERSION_TAG placeholder filled in
     SED_SCRIPT=""
-    # @main / @master / @vX.Y.Z
-    SED_SCRIPT+="s|@main\b|@${ESC_VER}|g;"
-    SED_SCRIPT+="s|@master\b|@${ESC_VER}|g;"
-    SED_SCRIPT+="s|@v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\b|@${ESC_VER}|g;"
-    # git clone -b main / master / vX.Y.Z
-    SED_SCRIPT+="s|\(-b\) main\b|\1 ${ESC_VER}|g;"
-    SED_SCRIPT+="s|\(-b\) master\b|\1 ${ESC_VER}|g;"
-    SED_SCRIPT+="s|\(-b\) v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\b|\1 ${ESC_VER}|g;"
-    # checkout main / master / vX.Y.Z
-    SED_SCRIPT+="s|\(checkout\) main\b|\1 ${ESC_VER}|g;"
-    SED_SCRIPT+="s|\(checkout\) master\b|\1 ${ESC_VER}|g;"
-    SED_SCRIPT+="s|\(checkout\) v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\b|\1 ${ESC_VER}|g;"
-
-    # Append any user-supplied --pattern expressions, substituting VERSION_TAG placeholder
     for extra in "${EXTRA_PATTERNS[@]+"${EXTRA_PATTERNS[@]}"}"; do
         resolved="${extra//VERSION_TAG/${ESC_VER}}"
         SED_SCRIPT+="${resolved};"
     done
 
     BEFORE=$(cat "$readme")
-    AFTER=$(sed "$SED_SCRIPT" "$readme")
+    AFTER=$(python3 "${SCRIPT_DIR}/repin.py" "$VERSION" "$ORIGIN_URL" < "$readme" | sed "$SED_SCRIPT")
 
     if [[ "$BEFORE" != "$AFTER" ]]; then
         CHANGED=$((CHANGED + 1))
         echo "  [CHANGED] $readme"
         diff <(echo "$BEFORE") <(echo "$AFTER") | grep "^[<>]" | while IFS= read -r line; do
             echo "    $line"
-        done
+        done || true # diff exits 1 when it finds the change
         echo ""
         if ! $DRY_RUN; then
             printf '%s\n' "$AFTER" > "$readme"

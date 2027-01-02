@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+# test-wrong-results.sh: checks and updaters must report what they actually found and change
+# only what they should. gh is a stub that logs its arguments.
+set -euo pipefail
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE  # inside a hook these point at the real repo
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEVOPS="${ROOT}/clusters/07-devops"
+TMP="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "${TMP}"' EXIT
+export HOME="${TMP}/home" GH_LOG="${TMP}/gh.log" GIT_CONFIG_NOSYSTEM=1 PYTHONDONTWRITEBYTECODE=1
+export PATH="${TMP}/bin:${PATH}"
+unset GIT_CONFIG_GLOBAL
+mkdir -p "${HOME}" "${TMP}/bin"
+git config --global user.name test
+git config --global user.email test@example.invalid
+git config --global init.defaultBranch main
+
+cat > "${TMP}/bin/gh" <<'STUB'
+#!/bin/sh
+echo "$*" >> "$GH_LOG"
+case "$*" in
+    "issue list "*) echo '[{"number":7,"title":"Add login page","body":""}]' ;;
+    "api rate_limit "*) echo 5000 ;;
+    "run list "*) printf '42\tfailure\n' ;;
+esac
+STUB
+printf '#!/bin/sh\nfor a; do [ "$a" = --staged ] && exit 1; [ "${a%%.py}" = "$a" ] || [ -e "$a" ] || exit 1; done\n' > "${TMP}/bin/ruff"
+chmod +x "${TMP}/bin/"*
+
+failed=0
+# assert NAME COMMAND...: record whether COMMAND succeeds.
+assert() {
+    local name="$1"; shift
+    if "$@" > /dev/null 2>&1; then echo "ok: ${name}"; else echo "FAIL: ${name}"; failed=1; fi
+}
+fresh() { rm -rf "${TMP:?}/$1"; git init -q "${TMP}/$1"; cd "${TMP}/$1"; }
+
+# --- release-readme-pin ---
+fresh pin
+git remote add origin "${TMP}/remotes/me/tool.git"
+echo 1.2.0 > VERSION
+cat > README.md <<'DOC'
+git clone -b main https://github.com/me/tool.git
+pip install git+https://github.com/me/tool@v1.0.0
+- uses: me/tool/action@master
+- uses: actions/checkout@v4.1.7
+- uses: other/tool@main
+git clone -b main https://github.com/me/tool-extras
+DOC
+assert "check fails on a stale pin" bash -c "! bash '${DEVOPS}/release-readme-pin/check_readme_version.sh'"
+bash "${DEVOPS}/release-readme-pin/pin_readme_version.sh" > /dev/null
+assert "pins this repo's refs" test "$(grep -cE '(-b |@)v1\.2\.0' README.md)" = 3
+assert "leaves other projects alone" test "$(grep -cE 'checkout@v4\.1\.7|other/tool@main|-b main https://github.com/me/tool-extras' README.md)" = 3
+assert "check passes after pinning" bash "${DEVOPS}/release-readme-pin/check_readme_version.sh"
+
+exit "${failed}"
