@@ -113,7 +113,7 @@ done  # end cluster_root loop
 retired=()
 while IFS=$'\t' read -r old _; do
     [[ -n "${old}" && -d "${SKILLS_DIR}/${old}" ]] || continue
-    [[ -n "$(find "${CLUSTERS_DIR}" -mindepth 2 -maxdepth 2 -type d -name "${old}")" ]] && continue
+    [[ -n "$(find "${CLUSTER_PATHS[@]}" -mindepth 2 -maxdepth 2 -type d -name "${old}")" ]] && continue
     if [[ "${UPDATE_MODE}" == "true" ]]; then
         mkdir -p "${BACKUP_ROOT}"
         backup_skill_dir "${old}" "${SKILLS_DIR}/${old}"

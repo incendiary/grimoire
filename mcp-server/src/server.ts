@@ -10,10 +10,7 @@ const server = new McpServer({
 });
 
 const toolInputSchema = {
-    workingDirectory: z
-        .string()
-        .optional()
-        .describe("Working directory to execute commands in (defaults to cwd)"),
+    workingDirectory: z.string().describe("Absolute path of the directory to run in"),
     args: z.array(z.string()).optional().describe("Arguments passed to the tool's script"),
 };
 
@@ -27,14 +24,17 @@ async function main(): Promise<void> {
     });
 
     let tools: Awaited<ReturnType<typeof loadRegistry>>;
+    const failedTools: string[] = [];
+    let registryFailed = false;
     try {
-        tools = await loadRegistry();
+        tools = await loadRegistry(undefined, failedTools);
         logger.info("startup", `Loaded ${tools.length} tools from registry`);
     } catch (error: unknown) {
         // FAIL OPEN: If registry fails to load, start with zero tools rather than crashing
         const msg = error instanceof Error ? error.message : String(error);
         logger.error("startup", `Registry load failed — starting with 0 tools (fail-open)`, { error: msg });
         tools = [];
+        registryFailed = true;
     }
 
     for (const tool of tools) {
@@ -88,9 +88,10 @@ async function main(): Promise<void> {
             const uptimeMs = Date.now() - startupTime;
             const uptimeMin = Math.floor(uptimeMs / 60000);
             const info = {
-                status: "ok",
+                status: registryFailed || failedTools.length ? "degraded" : "ok",
                 uptime: `${uptimeMin}m ${Math.floor((uptimeMs % 60000) / 1000)}s`,
                 toolCount: tools.length,
+                failedTools,
                 logFile: logger.logFile,
                 nodeVersion: process.version,
                 pid: process.pid,
@@ -107,12 +108,14 @@ async function main(): Promise<void> {
     logger.info("startup", "Server connected via stdio — ready for requests");
 }
 
-// Global uncaught exception handler — log and continue if possible
+// After an uncaught exception the process state is unknown, so log and exit. Carrying on also
+// loops for ever when stderr is closed, because logging the error raises it again.
 process.on("uncaughtException", (error: Error) => {
-    logger.error("uncaught", `Uncaught exception (server still running)`, {
+    logger.error("uncaught", `Uncaught exception, exiting`, {
         error: error.message,
         stack: error.stack,
     });
+    process.exit(1);
 });
 
 process.on("unhandledRejection", (reason: unknown) => {

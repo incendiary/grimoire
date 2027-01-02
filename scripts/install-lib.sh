@@ -1,6 +1,14 @@
 # shellcheck shell=bash
 # Shared installer helpers, sourced (not executed) by the install and uninstall scripts.
 
+# JavaScript shared by the scripts that edit VS Code and JetBrains JSON files. Allows a BOM
+# and trailing commas; the first branch skips strings, so their contents are never edited.
+# shellcheck disable=SC2034  # used by the scripts that source this file
+JSONC_JS='function parseJsonc(raw) {
+    const text = raw.replace(/^\uFEFF/, "").replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, (m, str) => str || "");
+    return JSON.parse(text.trim() || "{}");
+}'
+
 resolve_node_bin() {
     # Return absolute path to the first node binary that is version >=22.
     # Search order: PATH node → Homebrew → nvm (descending) → Volta
@@ -86,9 +94,16 @@ build_mcp_server() {
     NPM_BIN="$(dirname "${NODE_BIN}")/npm"
     echo "  Node: ${NODE_BIN} ($("${NODE_BIN}" --version))"
 
-    cd "${MCP_SERVER_DIR}" || exit
+    if [[ "${DRY_RUN:-false}" == "true" ]]; then
+        echo "  [dry-run] Would build in ${MCP_SERVER_DIR}"
+        return 0
+    fi
+    # Subshell: the caller's directory stays put, so a relative --mcp-path means what the user typed.
     # Prepend node's own bin directory so npm uses the resolved node, not the PATH default
-    PATH="$(dirname "${NODE_BIN}"):${PATH}" "${NPM_BIN}" ci --silent
-    PATH="$(dirname "${NODE_BIN}"):${PATH}" "${NPM_BIN}" run build --silent
+    (
+        cd "${MCP_SERVER_DIR}" || exit
+        PATH="$(dirname "${NODE_BIN}"):${PATH}" "${NPM_BIN}" ci --silent
+        PATH="$(dirname "${NODE_BIN}"):${PATH}" "${NPM_BIN}" run build --silent
+    )
     echo "  ✓ MCP server built"
 }

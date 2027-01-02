@@ -34,6 +34,12 @@ workflow.
 - `orient-branches`: compares with `origin/main`, reports squash-merged branches as `MERGED`, and pushes a local-only branch once.
 - `deps-integrity`: npm workspaces no longer fail the lockfile check, and hashes other than SHA-512 no longer pass it.
 - `grimoire-extract`: one unreadable session no longer loses the rest, and existing stubs are not overwritten.
+- `install-jetbrains.sh` writes Junie's `~/.junie/mcp/mcp.json` with the `mcpServers` key. It no longer picks other paths.
+- VS Code prompt file locations are written as an object, and an array from an earlier run is converted.
+- Trailing-comma handling no longer edits text inside strings, and the uninstaller reports a file it cannot read.
+- The installer reads `chat.mcp.access`; `--dry-run` builds nothing; a relative `--mcp-path` is relative to your directory.
+- `install-all.sh` keeps a private skill that reuses a retired name; `uninstall-all.sh` no longer fails on bash 5 with nothing to remove.
+- MCP server: one unreadable `SKILL.md` drops only that tool and health reports `degraded`; tools require an absolute `workingDirectory`; an uncaught exception ends the process; `zod` is declared.
 - `orient`: the README listing command could run shell commands hidden in a file name in a cloned repo.
 - `grimoire-extract` uses the `opus` alias, because Claude Opus 4.5 is due to be retired on 22 January 2027.
 - Scripts pass ShellCheck 0.12.0. Eight scripts piped into `grep -q` under `pipefail`, so a match could occasionally be read as a failure; they now use here-strings. `install-all.sh` uses the portable `cp -R`.

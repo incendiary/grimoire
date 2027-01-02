@@ -80,19 +80,21 @@ if [[ "${AUTO_APPLY}" != "true" ]]; then
     fi
 fi
 
+failed=false
+
 # Remove grimoire server from mcp.json
 if [[ -f "${MCP_PATH}" ]]; then
   # shellcheck disable=SC2016
-    node -e '
+    node -e "${JSONC_JS}"'
 const fs = require("fs");
 const p = process.argv[1];
-let data = {};
+let data;
 try {
-  const raw = fs.readFileSync(p, "utf8");
-  const cleaned = raw.replace(/^\uFEFF/, "").replace(/,(\s*[}\]])/g, "$1");
-  data = JSON.parse(cleaned);
-} catch {
-  data = {};
+  data = parseJsonc(fs.readFileSync(p, "utf8"));
+} catch (e) {
+  console.error("ERROR: cannot parse mcp.json (it may contain comments), so it was not changed: " + e.message);
+  console.error("Remove the grimoire server by hand.");
+  process.exit(1);
 }
 if (data.servers && data.servers.grimoire) {
   delete data.servers.grimoire;
@@ -102,7 +104,7 @@ if (data.servers && data.servers.grimoire) {
 } else {
   console.log("No grimoire MCP server entry found in mcp.json");
 }
-' "${MCP_PATH}"
+' "${MCP_PATH}" || failed=true
 else
     echo "No mcp.json found; skipping MCP removal."
 fi
@@ -110,37 +112,37 @@ fi
 # Remove prompts path from settings.json
 if [[ -f "${SETTINGS_PATH}" ]]; then
   # shellcheck disable=SC2016
-    node -e '
+    node -e "${JSONC_JS}"'
 const fs = require("fs");
 const p = process.argv[1];
 const promptsPath = process.argv[2];
-let data = {};
+let data;
 try {
-  const raw = fs.readFileSync(p, "utf8");
-  const cleaned = raw.replace(/^\uFEFF/, "").replace(/,(\s*[}\]])/g, "$1");
-  data = JSON.parse(cleaned);
-} catch {
-  data = {};
+  data = parseJsonc(fs.readFileSync(p, "utf8"));
+} catch (e) {
+  console.error("ERROR: cannot parse settings.json (it may contain comments), so it was not changed: " + e.message);
+  console.error("Remove the grimoire prompts path by hand.");
+  process.exit(1);
 }
 
 const key = "chat.promptFilesLocations";
-if (Array.isArray(data[key])) {
-  const before = data[key].length;
-  data[key] = data[key].filter(e => !(e && typeof e.path === "string" && e.path === promptsPath));
-  const after = data[key].length;
-  if (after === 0) {
-    delete data[key];
-  }
-  if (before !== after) {
-    fs.writeFileSync(p, JSON.stringify(data, null, 4) + "\n");
-    console.log("Removed grimoire prompts path from settings.json");
-  } else {
-    console.log("No grimoire prompts path found in settings.json");
-  }
-} else {
-  console.log("No chat.promptFilesLocations array found in settings.json");
+const value = data[key];
+let found = false;
+if (Array.isArray(value)) {
+  data[key] = value.filter(e => (typeof e === "string" ? e : e?.path) !== promptsPath);
+  found = data[key].length !== value.length;
+} else if (value && typeof value === "object" && promptsPath in value) {
+  delete value[promptsPath];
+  found = true;
 }
-' "${SETTINGS_PATH}" "${PROMPTS_DIR}"
+if (found) {
+  if (Object.keys(data[key]).length === 0) delete data[key];
+  fs.writeFileSync(p, JSON.stringify(data, null, 4) + "\n");
+  console.log("Removed grimoire prompts path from settings.json");
+} else {
+  console.log("No grimoire prompts path found in settings.json");
+}
+' "${SETTINGS_PATH}" "${PROMPTS_DIR}" || failed=true
 else
     echo "No settings.json found; skipping prompt path removal."
 fi
@@ -154,4 +156,8 @@ else
 fi
 
 echo ""
+if [[ "${failed}" == "true" ]]; then
+    echo "Uninstall incomplete: see the errors above."
+    exit 1
+fi
 echo "Uninstall complete."

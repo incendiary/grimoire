@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { execSync } from "node:child_process";
 import { loadRegistry as loadTools, parseFrontmatterDescription, resolveCommand } from "../loader.js";
@@ -119,4 +120,22 @@ describe("registry.json bidirectional validation", () => {
         }
     });
 
+    it("an unreadable SKILL.md drops only its own tool, and is reported", async () => {
+        const dir = mkdtempSync(resolve(tmpdir(), "grimoire-"));
+        const path = resolve(dir, "registry.json");
+        const [good] = registry.tools;
+        const bad = { ...good, name: "gone", skill: "clusters/none/SKILL.md" };
+        writeFileSync(path, JSON.stringify({ tools: [bad, good] }));
+        const failed: string[] = [];
+        const tools = await loadTools(path, failed);
+        rmSync(dir, { recursive: true });
+        expect(tools.map((t) => t.name)).toEqual([good.name]);
+        expect(failed).toEqual(["gone"]);
+    });
+
+    it("a tool refuses to run without an absolute workingDirectory", async () => {
+        const [tool] = await loadTools();
+        await expect(tool.execute({})).rejects.toThrow("workingDirectory");
+        await expect(tool.execute({ workingDirectory: "." })).rejects.toThrow("workingDirectory");
+    });
 });

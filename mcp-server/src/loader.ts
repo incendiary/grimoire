@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { resolve, dirname } from "node:path";
+import { resolve, dirname, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import { executeTool } from "./executor.js";
 import { logger } from "./logger.js";
@@ -45,9 +45,12 @@ export function resolveCommand(entry: RegistryEntry, callerArgs: string[] = []):
 
 /**
  * Loads the registry and resolves each entry to a full tool definition.
+ * An entry that cannot be loaded is left out and its name added to `failed`.
  */
-export async function loadRegistry(): Promise<ToolDefinition[]> {
-    const registryPath = resolve(__dirname, "../registry.json");
+export async function loadRegistry(
+    registryPath = resolve(__dirname, "../registry.json"),
+    failed: string[] = []
+): Promise<ToolDefinition[]> {
     const registryRaw = await readFile(registryPath, "utf-8");
     const registry: Registry = JSON.parse(registryRaw) as Registry;
 
@@ -55,7 +58,15 @@ export async function loadRegistry(): Promise<ToolDefinition[]> {
 
     for (const entry of registry.tools) {
         const skillPath = resolve(REPO_ROOT, entry.skill);
-        const skillContent = await readFile(skillPath, "utf-8");
+        let skillContent: string;
+        try {
+            skillContent = await readFile(skillPath, "utf-8");
+        } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : String(error);
+            logger.error("loader", `Skipping ${entry.name}: cannot read its SKILL.md`, { error: msg });
+            failed.push(entry.name);
+            continue;
+        }
         let description = parseFrontmatterDescription(skillContent);
         if (!description) {
             description = entry.description || entry.name;
@@ -70,7 +81,7 @@ export async function loadRegistry(): Promise<ToolDefinition[]> {
                 properties: {
                     workingDirectory: {
                         type: "string",
-                        description: "Working directory to execute commands in (defaults to cwd)",
+                        description: "Absolute path of the directory to run in",
                     },
                     args: {
                         type: "array",
@@ -78,9 +89,14 @@ export async function loadRegistry(): Promise<ToolDefinition[]> {
                         description: "Arguments passed to the tool's script",
                     },
                 },
+                required: ["workingDirectory"],
             },
             execute: async (args: Record<string, unknown>) => {
-                const cwd = (args.workingDirectory as string) || process.cwd();
+                // Never fall back to process.cwd(): the IDE chose it, and some tools rewrite files.
+                const cwd = args.workingDirectory;
+                if (typeof cwd !== "string" || !isAbsolute(cwd)) {
+                    throw new Error("workingDirectory is required and must be an absolute path");
+                }
                 return executeTool(resolveCommand(entry, (args.args as string[]) ?? []), cwd);
             },
         });
