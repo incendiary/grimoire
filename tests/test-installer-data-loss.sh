@@ -72,5 +72,7 @@ echo mine > "${SKILLS}/write/SKILL.md"
 bash "${REPO}/uninstall-all.sh" --apply > "${TMP}/out" 2>&1
 assert "uninstall-all: removes the skill" test ! -e "${SKILLS}/write"
 assert "uninstall-all: keeps a copy of a skill it did not install" grep -rqx mine "${SKILLS}/.backups/write"
+# bash 5 (first on PATH in CI) treats a declared but empty array as unset.
+assert "uninstall-all: nothing to remove is not an error" bash "${REPO}/uninstall-all.sh" --apply
 
 exit "${failed}"

@@ -57,10 +57,9 @@ if [[ ! -d "${SKILLS_DIR}" ]]; then
     exit 0
 fi
 
-declare -a cluster_roots
-declare -a managed_skills
-declare -a removable
-
+# Assign empty arrays: bash 5 with set -u treats a bare declare as unset.
+managed_skills=()
+removable=()
 cluster_roots=("${CLUSTERS_DIR}")
 # Discover every private submodule cluster set (clusters-private, clusters-offsec, ...)
 for _priv_root in "${SCRIPT_DIR}"/clusters-*/clusters; do

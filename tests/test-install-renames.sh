@@ -23,4 +23,10 @@ for new in plan-spec ci-local grimoire-extract; do
     [[ -f "${SKILLS}/${new}/SKILL.md" ]] || fail "${new} not installed"
 done
 grep -q '^name: plan-spec$' "${SKILLS}/plan-spec/SKILL.md" || fail "plan-spec has wrong frontmatter name"
+# A private skill that reuses a retired name is current, not stale.
+mkdir -p "${TMP_HOME}/repo/scripts" "${TMP_HOME}/repo/clusters/01/other" "${TMP_HOME}/repo/clusters-private/clusters/01/local-ci"
+cp "${REPO}/install-all.sh" "${TMP_HOME}/repo/"
+cp "${REPO}/scripts/renamed-skills.txt" "${TMP_HOME}/repo/scripts/"
+HOME="${TMP_HOME}" bash "${TMP_HOME}/repo/install-all.sh" --update >/dev/null
+[[ -d "${SKILLS}/local-ci" ]] || fail "private skill reusing a retired name was removed"
 echo "PASS: renamed and retired skills removed with backups; new names installed"
