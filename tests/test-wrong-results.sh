@@ -54,4 +54,29 @@ assert "pins this repo's refs" test "$(grep -cE '(-b |@)v1\.2\.0' README.md)" = 
 assert "leaves other projects alone" test "$(grep -cE 'checkout@v4\.1\.7|other/tool@main|-b main https://github.com/me/tool-extras' README.md)" = 3
 assert "check passes after pinning" bash "${DEVOPS}/release-readme-pin/check_readme_version.sh"
 
+# --- roadmap-sync ---
+fresh sync
+printf -- '- [ ] Add Windows support\n- [ ] Add login page\n- [ ] Add settings page\n' > ROADMAP.md
+cp ROADMAP.md before
+sync() { python3 "${DEVOPS}/roadmap-sync/update_roadmap.py" "$@"; }
+sync > "${TMP}/out" 2>&1 || true
+assert "one shared word is not a match" test -z "$(grep 'Windows' "${TMP}/out")"
+assert "--apply needs item numbers" bash -c "! python3 '${DEVOPS}/roadmap-sync/update_roadmap.py' --apply"
+assert "nothing written without numbers" cmp ROADMAP.md before
+sync --apply 2 > /dev/null || true
+assert "ticks only the numbered item" test "$(grep '\[x\]' ROADMAP.md)" = "- [x] Add login page"
+
+# --- roadmap picker (the script inside SKILL.md) ---
+fresh pick
+sed -n '/^```bash$/,/^```$/p' "${ROOT}/clusters/01-meta/roadmap/SKILL.md" | sed '1d;/^```$/,$d' > "${TMP}/pick.sh"
+cat > ROADMAP.md <<'DOC'
+## Open items
+- [ ] **RA-2: open work**
+## Completed programmes
+- **Old programme:** done.
+DOC
+bash "${TMP}/pick.sh" > "${TMP}/out"
+assert "picks the open checkbox" grep -q 'RA-2: open work' "${TMP}/out"
+assert "roadmap-plan layout gives items a checkbox" grep -q -- '- \[ \] R-<n>' "${ROOT}/clusters/01-meta/roadmap-plan/SKILL.md"
+
 exit "${failed}"

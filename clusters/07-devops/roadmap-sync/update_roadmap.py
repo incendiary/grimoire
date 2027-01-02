@@ -3,7 +3,7 @@
 update_roadmap.py
 Parses closed GitHub issues and proposes checkbox diffs for README roadmap items.
 Matches issue titles against unchecked roadmap items by keyword overlap and prints
-a proposed diff — it never writes to disk without --apply.
+a proposed diff. It never writes to disk without --apply and the item numbers.
 
 Requires: gh CLI authenticated, run from inside the git repo.
 
@@ -11,7 +11,7 @@ Usage:
     python update_roadmap.py
     python update_roadmap.py --readme PATH/README.md
     python update_roadmap.py --limit 50        # how many closed issues to fetch
-    python update_roadmap.py --apply           # write changes to disk
+    python update_roadmap.py --apply 12 40     # tick only these proposed items
     python update_roadmap.py --dry-run         # default; print only
 """
 
@@ -67,14 +67,16 @@ def keyword_match_score(issue_title: str, roadmap_item: str) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Propose roadmap checkbox diffs from closed issues.")
-    parser.add_argument("--readme", default="README.md", help="Path to README file")
+    parser.add_argument("--readme", help="Roadmap file (default: ROADMAP.md, else README.md)")
     parser.add_argument("--limit", type=int, default=30, help="Max closed issues to fetch")
-    parser.add_argument("--min-score", type=int, default=1, help="Min keyword overlap score to match")
-    parser.add_argument("--apply", action="store_true", help="Write changes to disk")
-    parser.add_argument("--dry-run", action="store_false", dest="apply", help="Print only (default)")
+    parser.add_argument("--min-score", type=int, default=2, help="Min keyword overlap score to match")
+    parser.add_argument("--apply", type=int, nargs="+", metavar="ITEM",
+                        help="Tick these proposed item numbers and write to disk")
+    parser.add_argument("--dry-run", action="store_const", const=None, dest="apply",
+                        help="Print only (default)")
     args = parser.parse_args()
 
-    readme_path = Path(args.readme)
+    readme_path = Path(args.readme or ("ROADMAP.md" if Path("ROADMAP.md").exists() else "README.md"))
     lines = load_readme(readme_path)
     unchecked = extract_unchecked(lines)
 
@@ -108,26 +110,32 @@ def main() -> None:
 
     if not proposed:
         print("  No confident matches found between closed issues and roadmap items.")
-        print("  Try --min-score 1 (default) or review manually.")
+        print("  Try --min-score 1 or review manually.")
         return
+
+    unknown = set(args.apply or []) - {line_idx + 1 for line_idx, _, _ in proposed}
+    if unknown:
+        print(f"[ERROR] not a proposed item: {sorted(unknown)}", file=sys.stderr)
+        sys.exit(1)
 
     print("--- Proposed changes ---")
     new_lines = list(lines)
     for line_idx, issue_title, issue_number in proposed:
         old_line = lines[line_idx].rstrip()
         new_line = old_line.replace("- [ ]", "- [x]", 1)
-        new_lines[line_idx] = new_line + "\n"
-        print(f"  Line {line_idx + 1}: matched issue #{issue_number} '{issue_title}'")
+        if args.apply and line_idx + 1 in args.apply:
+            new_lines[line_idx] = new_line + "\n"
+        print(f"  Item {line_idx + 1}: matched issue #{issue_number} '{issue_title}'")
         print(f"    - {old_line.strip()}")
         print(f"    + {new_line.strip()}")
         print("")
 
     if args.apply:
         readme_path.write_text("".join(new_lines))
-        print(f"  [DONE] {len(proposed)} item(s) ticked in {readme_path}")
+        print(f"  [DONE] {len(set(args.apply))} item(s) ticked in {readme_path}")
         print(f"  Review the changes, then: git add {readme_path} && git commit -m 'docs: roadmap sync'")
     else:
-        print(f"  {len(proposed)} item(s) would be ticked (dry run — pass --apply to write).")
+        print(f"  {len(proposed)} item(s) would be ticked (dry run: pass --apply ITEM... to write).")
 
     print("")
     print("=== update-roadmap complete ===")

@@ -16,6 +16,8 @@ Invoke when: a PR has been merged, an issue closed, or a version released, and t
 README roadmap section needs to reflect the current state. Trigger phrases: "update
 the roadmap", "mark this as done in the README", "sync the roadmap".
 
+The roadmap may live in `ROADMAP.md` rather than the README; edit whichever holds it.
+
 ## Context needed
 - The README structure: where the roadmap section lives and what format it uses
 - The issue numbers or PR titles that have been completed
@@ -49,5 +51,6 @@ the roadmap", "mark this as done in the README", "sync the roadmap".
   the existing format — do not convert to checkboxes.
 
 ## Suggested scripts
-- `update_roadmap.py` — parses closed GitHub issues, matches against roadmap text,
-  and proposes a diff of checkbox updates for review
+- `update_roadmap.py`: parses closed GitHub issues, matches them against `ROADMAP.md`
+  (or `README.md`) on two or more shared words, and proposes checkbox updates. Check each
+  one, then tick only the right ones with `--apply <item number>...`
