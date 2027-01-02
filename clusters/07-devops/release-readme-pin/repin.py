@@ -9,22 +9,36 @@ import sys
 version, url = sys.argv[1], sys.argv[2]
 slug = "/".join(re.sub(r"(\.git)?/?$", "", url).replace(":", "/").split("/")[-2:])
 names_repo = re.compile(rf"(?<![\w.-]){re.escape(slug)}(?:\.git)?(?![\w-]|\.\w)", re.I)
-REF = r"(?:main|master|v\d+\.\d+\.\d+(?:[-+][\w-]+(?:\.[\w-]+)*)?)(?![\w/+-]|\.\w)"
-at_ref = re.compile(rf"(\S*?)@({REF})")
+IDS = r"[\w-]+(?:\.[\w-]+)*"  # dot-separated identifiers of a -pre or +build suffix
+REF = rf"(?:main|master|v\d+\.\d+\.\d+(?:-{IDS})?(?:\+{IDS})?)(?![\w/+-]|\.\w)"
+at_ref = re.compile(rf"@({REF})")
 branch_ref = re.compile(rf"((?:-b|checkout) ){REF}")
+follow_on = re.compile(r"\s*git (?:checkout|switch) ")
+change_dir = re.compile(rf"\s*cd (?:\./)?{re.escape(slug.split('/')[-1])}/?\s*$", re.I)
 
 
 def pin(line):
-    # owner/repo@ref: the word holding the ref must name this repo
-    line = at_ref.sub(lambda m: f"{m[1]}@{version if names_repo.search(m[1]) else m[2]}", line)
-    # -b ref, checkout ref: its command names this repo, or names no URL and an earlier one did
+    if not names_repo.search(line):
+        return line
+    # owner/repo@ref: the word holding the ref must name this repo. Splitting keeps this linear.
+    bits = at_ref.split(line)  # [text, ref, text, ref, ..., text]
+    for i in range(1, len(bits), 2):
+        before = bits[i - 1]
+        if before and not before[-1].isspace() and names_repo.search(before.split()[-1]):
+            bits[i] = version
+    line = bits[0] + "".join(f"@{bits[i]}{bits[i + 1]}" for i in range(1, len(bits), 2))
+    # -b ref, checkout ref: the command names this repo, or is a git checkout/switch reached
+    # from one that does through nothing but "cd <repo>". When unsure, leave the ref alone.
     parts = re.split(r"(&&|\|\||;|\|)", line)
-    seen = False
-    for i, part in enumerate(parts):
-        named = bool(names_repo.search(part))
-        if named or (seen and "://" not in part and "git@" not in part):
+    here = False
+    for i in range(0, len(parts), 2):
+        part = parts[i]
+        if names_repo.search(part):
+            here = True
+        elif not (here and (follow_on.match(part) or change_dir.match(part))):
+            here = False
+        if here:
             parts[i] = branch_ref.sub(lambda m: m[1] + version, part)
-        seen = seen or named
     return "".join(parts)
 
 

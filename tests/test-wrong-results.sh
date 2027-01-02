@@ -70,6 +70,19 @@ assert "check passes after pinning" bash "${DEVOPS}/release-readme-pin/check_rea
 echo 'pip install git+https://github.com/me/tool@v1.1.0-rc1' > README.md
 assert "check fails on a prerelease pin" bash -c "! bash '${DEVOPS}/release-readme-pin/check_readme_version.sh'"
 
+repin() { python3 "${DEVOPS}/release-readme-pin/repin.py" v1.2.0 "${TMP}/remotes/me/tool.git"; }
+assert "prerelease with build metadata is repinned" test "$(echo 'me/tool@v1.1.0-rc.1+build.5' | repin)" = 'me/tool@v1.2.0'
+other='gh repo clone me/tool && gh repo clone other/x -- -b main'
+assert "another repo's clone is left alone" test "$(echo "${other}" | repin)" = "${other}"
+other='git clone https://github.com/me/tool && cd ../x && git checkout main'
+assert "a checkout elsewhere is left alone" test "$(echo "${other}" | repin)" = "${other}"
+assert "60 KB lines take under a second each" python3 - "${DEVOPS}/release-readme-pin/repin.py" <<'PY'
+import subprocess, sys
+for line in ("x" * 60000, "me/tool " + "x" * 60000, "me/tool " + "@" * 60000, "me/tool " + "x@main" * 10000):
+    subprocess.run([sys.executable, sys.argv[1], "v1.2.0", "/r/me/tool.git"], input=line, text=True,
+                   stdout=subprocess.DEVNULL, check=True, timeout=1)
+PY
+
 # --- roadmap-sync ---
 fresh sync
 printf -- '- [ ] Add Windows support\n- [ ] Add login page\n- [ ] Add settings page\n' > ROADMAP.md
