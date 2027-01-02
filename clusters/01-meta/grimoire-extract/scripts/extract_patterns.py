@@ -38,8 +38,7 @@ DEFAULT_CONFIG = {
     "model": "opus",
     "tool_result_trim": 500,
     "max_session_chars": 60000,
-    # Multi-session aggregation (manual runs only — the Stop hook always
-    # passes a single --session-file and ignores this).
+    # Multi-session aggregation (--session-file analyses one and ignores this).
     "sessions": 1,
     # Confidence heuristic: base + (per-session weight * sessions the
     # pattern recurred in) + (per-count weight * total count), capped at
@@ -284,8 +283,7 @@ def _merge_unique(*lists: list[str]) -> list[str]:
 def aggregate_patterns(results: list[dict], config: dict) -> dict:
     """
     Merge per-session detection results into one. Always applied, even for a
-    single session, so every code path (including the Stop hook's normal
-    single-session run) produces the same schema: patterns gain
+    single session, so every code path produces the same schema: patterns gain
     occurring_sessions, distinct_projects, project_concentration and
     confidence fields on top of the original per-session fields.
     """

@@ -145,7 +145,7 @@ unmanaged VS Code profile.
 ```
 Claude Code session
        ↓
-grimoire-extract fires at session end
+Ask for grimoire-extract (nothing runs it by itself)
        ↓
 Transcript analysed for repeated patterns
        ↓
@@ -153,7 +153,7 @@ Proposed stubs → ~/.claude/proposed-skills/
        ↓
 Review → promote into grimoire cluster
        ↓
-Update Skills Index (below) + git commit + push
+Regenerate SKILLS.md (scripts/gen-catalogue.sh) + git commit + PR
        ↓
 bash install-all.sh (or install-vscode.sh)
 ```
@@ -218,17 +218,6 @@ git submodule init && git submodule update
 Or clone with `--recurse-submodules`. The install scripts (`install-all.sh`,
 `build.sh`, `install-vscode.sh`) automatically detect and include skills from any
 mounted `clusters-*/clusters/` submodule.
-
-### Creating your own private submodule
-
-If you're forking grimoire and want your own private clusters:
-
-```bash
-bash scripts/init-private-submodule.sh
-```
-
-This creates a new private GitHub repo, scaffolds the correct directory structure,
-and wires it as a submodule. See the script's `--help` for options.
 
 ## Licence
 
