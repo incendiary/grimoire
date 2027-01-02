@@ -331,8 +331,12 @@ gate_passes "shell: sh" '{defaults: {run: {shell: bash}}, jobs: {a: {steps: [{ru
 
 # A script missing from the repo is a broken workflow, not a missing tool.
 gate_blocks "missing repo script" '{jobs: {a: {steps: [{run: ./missing-script.sh}]}}}'
-printf '#!/bin/sh\n./missing-script.sh\n' > "${TMP}/repo/outer.sh"; chmod +x "${TMP}/repo/outer.sh"
-gate_blocks "script calling a missing script" '{jobs: {a: {steps: [{run: ./outer.sh}]}}}'
+for sh in /bin/bash /bin/dash; do  # they word the error differently; sh is dash on Ubuntu
+    printf '#!%s\n./missing-script.sh\n' "${sh}" > "${TMP}/repo/outer.sh"; chmod +x "${TMP}/repo/outer.sh"
+    gate_blocks "${sh} script calling a missing script" '{jobs: {a: {steps: [{run: ./outer.sh}]}}}'
+    printf '#!%s\nmissing-tool-xyz\n' "${sh}" > "${TMP}/repo/outer.sh"
+    gate_passes "${sh} script calling a missing tool" '{jobs: {a: {steps: [{run: ./outer.sh}]}}}'
+done
 
 gate_passes "step continue-on-error" '{jobs: {a: {steps: [{run: "false", continue-on-error: true}, {run: echo ran > after}]}}}'
 assert "step continue-on-error: later steps run" test -e "${TMP}/repo/after"

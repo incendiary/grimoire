@@ -770,9 +770,9 @@ run_job() {
     # from an actual lint/test failure — the fix is different (install the
     # tool), and it shouldn't be reported or auto-fixed as if code is wrong.
     # Only the exit code counts: a failing test may print "command not found".
-    # The one exception blocks more: bash naming a missing path is a broken script, not a missing tool.
+    # The one exception blocks more: bash or dash naming a missing path is a broken script, not a missing tool.
     if [[ $exit_code -eq 127 ]] &&
-        ! grep -qE '^[^ ]+: (line [0-9]+: )?[^ :]*/[^:]*: No such file or directory$' <<< "$output"; then
+        ! grep -qE '^[^ ]+: ((line )?[0-9]+: )?[^ :]*/[^:]*: (No such file or directory|not found)$' <<< "$output"; then
         echo -e "${RED}✗ TOOLCHAIN ISSUE${NC} (not a code failure — a required tool is missing or misconfigured)"
         echo "$output" | head -10
         FAILED_JOBS+=("$job_name (toolchain)")
