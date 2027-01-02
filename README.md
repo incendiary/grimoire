@@ -87,6 +87,7 @@ bash install-jetbrains.sh
 Builds the MCP server and merges a `grimoire` entry into Junie's user config,
 `~/.junie/mcp/mcp.json`. Supports `--apply`, `--dry-run`, and explicit
 `--mcp-path /absolute/path/to/mcp.json` for environments where config location differs.
+Such a file that has `servers` but no `mcpServers` (GitHub Copilot) gets the entry under `servers`.
 AI Assistant has no documented config file: paste the same entry under
 Settings | Tools | AI Assistant | Model Context Protocol (MCP).
 

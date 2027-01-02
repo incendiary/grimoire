@@ -57,6 +57,7 @@ while [[ $# -gt 0 ]]; do
             echo "  --apply              Edit configuration without interactive prompt"
             echo "  --dry-run            Print target config and exit without writing"
             echo "  --mcp-path <path>    MCP config file (default: ~/.junie/mcp/mcp.json, read by Junie)"
+            echo "                       A file with only \"servers\" (GitHub Copilot) keeps that key"
             echo "  --skip-mcp-check     Proceed even if MCP appears unavailable"
             echo ""
             exit 0
@@ -160,15 +161,19 @@ try {
   process.exit(1);
 }
 
-if (!existing.mcpServers) existing.mcpServers = {};
-existing.mcpServers.grimoire = {
+// A file named with --mcp-path that only has \"servers\" is GitHub Copilot's format.
+const copilot = process.argv[4] && existing.servers && !existing.mcpServers;
+const key = copilot ? 'servers' : 'mcpServers';
+if (!existing[key]) existing[key] = {};
+existing[key].grimoire = {
   command: nodeBin,
-  args: [serverJsPath]
+  args: [serverJsPath],
+  ...(copilot && { type: 'stdio' })
 };
 
 fs.writeFileSync(mcpPath, JSON.stringify(existing, null, 2) + '\n');
 console.log('  ✓ mcp.json updated — grimoire MCP server registered');
-" "${mcp_path}" "${server_js_path}" "${node_bin}" || { echo "${MCP_CONFIG}"; exit 1; }
+" "${mcp_path}" "${server_js_path}" "${node_bin}" "${MCP_PATH_OVERRIDE}" || { echo "${MCP_CONFIG}"; exit 1; }
 }
 
 if [[ "${AUTO_APPLY}" == "true" ]]; then

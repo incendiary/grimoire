@@ -14,12 +14,16 @@ describe("MCP server scaffold", () => {
         // stdin stays open, as with a connected client, so only the handler can end the process.
         const child = spawn(process.execPath, ["--import", "tsx", "--import", boom, "src/server.ts"], {
             cwd: resolve(import.meta.dirname, "../.."),
-            stdio: ["pipe", "ignore", "ignore"],
+            stdio: ["pipe", "ignore", "pipe"],
         });
+        let log = "";
+        child.stderr.on("data", (chunk) => (log += chunk));
         const timer = setTimeout(() => child.kill(), 10_000);
-        const code = await new Promise((done) => child.on("exit", done));
+        const code = await new Promise((done) => child.on("close", done));
         clearTimeout(timer);
         expect(code).toBe(1);
+        // Node also exits 1 by default, so require the handler's own log line.
+        expect(log).toContain("Uncaught exception, exiting");
     }, 15_000);
 });
 

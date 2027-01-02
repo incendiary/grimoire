@@ -65,6 +65,12 @@ echo "${COMMENTED}" > "${JB}"
 if install install-jetbrains.sh --mcp-path "${JB}"; then echo "FAIL: JetBrains: accepted an unreadable mcp.json"; failed=1; fi
 assert "JetBrains: mcp.json with a comment is unchanged" test "$(cat "${JB}")" = "${COMMENTED}"
 
+# GitHub Copilot for JetBrains uses "servers"; a second "mcpServers" block would be ignored.
+echo '{"servers": {"github": {}}}' > "${JB}"
+install install-jetbrains.sh --mcp-path "${JB}" || true
+assert "JetBrains: adds to an existing servers block" node -e \
+    'const c = require(process.argv[1]); process.exit(c.servers.github && c.servers.grimoire.type === "stdio" && !c.mcpServers ? 0 : 1)' "${JB}"
+
 # Junie reads ~/.junie/mcp/mcp.json, key "mcpServers".
 install install-jetbrains.sh || true
 assert "JetBrains: writes the file and key Junie reads" node -e \
