@@ -16,7 +16,24 @@ FIELDS = ["Tier", "Depends on", "Files", "Context", "Steps",
 PR_RE = re.compile(r"^(feat|fix|docs|chore|ci|refactor|perf|test|build)(\([^)]*\))?!?: \S")
 
 
+def mask_fences(text):
+    """Indent `#` lines inside code fences so they are not read as headings."""
+    fence, out = "", []
+    for line in text.split("\n"):
+        mark = re.match(r"\s*(`{3,}|~{3,})(.*)", line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+            elif line.startswith("#"):
+                line = " " + line
+        elif mark:
+            fence = mark[1]
+        out.append(line)
+    return "\n".join(out)
+
+
 def items(text):
+    text = mask_fences(text)
     m = re.search(r"^## Items\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     body = m.group(1) if m else text
     for chunk in re.split(r"^### ", body, flags=re.M)[1:]:
@@ -35,7 +52,8 @@ def gaps(rest):
         value = m.group(1).strip()
         # Multi-line fields (Steps, Verify, ...) may start on the next line.
         nxt = rest[m.end():].lstrip("\n").split("\n", 1)[0].strip()
-        if not value and (not nxt or nxt.startswith("**")):
+        label = r"(?:[-*]\s*)?\*\*(?:" + "|".join(FIELDS) + r"):\*\*"
+        if not value and (not nxt or re.match(label, nxt)):
             out.append(f"empty {f}")
         if f == "PR" and value and not PR_RE.match(value.strip("` ")):
             out.append("PR is not a conventional-commit title")
@@ -75,6 +93,12 @@ def self_test():
     (title, g), = check(bad)[0]
     assert "missing Do not" in g and "PR is not a conventional-commit title" in g, g
     assert "Verify has no negative check" in check(good.replace("negative check: revert the fix, confirm the test fails", "ok"))[0][0][1]
+    bulleted = re.sub(r"(?m)^\*\*", "- **", good)
+    assert check(bulleted) == ([], 1), check(bulleted)
+    empty = bulleted.replace(" `a.py:3` returns None.", "")
+    assert check(empty)[0][0][1] == ["empty Context"], check(empty)
+    fenced = good.replace("1. Edit `a.py`.\n", "1. Add:\n```markdown\n## Notes\n### Not an item\n```\n")
+    assert check(fenced) == ([], 1), check(fenced)
     print("self-test ok")
 
 

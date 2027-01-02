@@ -77,6 +77,7 @@ workflow.
 - CI rejects bash 4 case conversion and an unreadable `registry.json`.
 - `review-skill` checks for commands that run on load, frontmatter hooks and `allowed-tools`, and records the commit it reviewed.
 - `plan-decompose` writes nothing before approval and gives worktree agents paths they can read; `plan-model-tier` asks about destructive work first.
+- `roadmap-plan`: the checker now reports an empty field before a bulleted label, and ignores headings inside code fences.
 
 ### Added
 
