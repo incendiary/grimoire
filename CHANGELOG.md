@@ -28,6 +28,8 @@ workflow.
 
 ### Fixed
 
+- `orient`: the README listing command could run shell commands hidden in a file name in a cloned repo.
+- `grimoire-extract` uses the `opus` alias, because Claude Opus 4.5 is due to be retired on 22 January 2027.
 - Scripts pass ShellCheck 0.12.0. Eight scripts piped into `grep -q` under `pipefail`, so a match could occasionally be read as a failure; they now use here-strings. `install-all.sh` uses the portable `cp -R`.
 - `.gitleaks.toml` loaded no detection rules, so the pre-commit hook and CI scan passed whatever was committed. It now extends the default rules.
 - `publish`: `audit_history.sh` exited silently on repos with a long history (SIGPIPE from `head` under `pipefail`). It now shows redacted findings, tells a gitleaks failure from a leak, and explains an empty repo.
