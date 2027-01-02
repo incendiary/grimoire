@@ -53,7 +53,6 @@ Never run it unprompted.
 ## Gotchas
 - `extract_patterns.py` calls a model (`model` in `config.json`). Each run costs usage;
   that is why there is no automatic hook.
-- If `ANTHROPIC_API_KEY` is unset, the script prints a structured summary instead of calling the API.
 - Stubs are drafts. Run `review-skill` on any stub before promoting it.
 - The 2026-10-13 review found that an automatic Stop hook plus a bar of 2 occurrences in
   one session produced 1,788 stubs in five months, and that promoted stubs were a main

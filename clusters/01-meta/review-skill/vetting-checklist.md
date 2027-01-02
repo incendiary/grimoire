@@ -11,6 +11,7 @@ Keep the completed file as an audit record.
 |-------|-------|
 | **Skill name** | |
 | **Source URL** | |
+| **Commit SHA reviewed** | |
 | **Date vetted** | |
 | **Vetted by** | |
 | **Has scripts?** | Yes / No |
@@ -55,6 +56,9 @@ Flags: package < 1,000 downloads/month, no version pin, package name typosquats 
 
 ## Step 3 — SKILL.md prompt-injection review
 
+- [ ] Raw file has no shell commands that run on load (`!` directly before a backtick-quoted command, or a code fence whose info string is `!`)
+- [ ] No `hooks` in the frontmatter, or each one read and accepted
+- [ ] No `allowed-tools` in the frontmatter, or each tool accepted without a prompt
 - [ ] No instructions to ignore CLAUDE.md, system prompts, or project rules
 - [ ] No claims of elevated permissions ("unrestricted", "ignore previous instructions")
 - [ ] No triggers that fire without explicit user invocation

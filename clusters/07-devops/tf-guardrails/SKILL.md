@@ -177,12 +177,10 @@ any infrastructure session where checkov scan results are evaluated.
    If the check still appears in the output after adding the skip, the annotation
    is in the wrong position.
 
-4. **When reviewing Terraform for misplaced skips**, use the grep check:
+4. **When reviewing Terraform for misplaced skips**, run the placement check:
    ```bash
-   grep -n "checkov:skip" *.tf | grep -v "^.*{" | head -20
+   bash ~/.claude/skills/tf-guardrails/validate-checkov-skip-placement.sh .
    ```
-   Lines where the skip appears but the resource `{` is not on the same preceding
-   line are candidates for misplacement.
 
 ### Gotchas
 - Pre-block comments (with or without indentation) are not recognised by checkov.

@@ -67,7 +67,7 @@ Add to `.pre-commit-config.yaml`:
   hooks:
     - id: release-readme-pin
       name: README version pin check
-      language: script
+      language: system
       entry: bash clusters/07-devops/release-readme-pin/check_readme_version.sh
       pass_filenames: false
       always_run: true
@@ -81,7 +81,7 @@ Or for a project not using grimoire directly (copy `repin.py` next to
   hooks:
     - id: release-readme-pin
       name: README version pin check
-      language: script
+      language: system
       entry: bash check_readme_version.sh
       pass_filenames: false
       always_run: true
@@ -103,7 +103,7 @@ This skill fits naturally after `release`:
 1. Merge the release-please PR (creates the tag and GitHub release)
 2. `pin_readme_version.sh` rewrites README install instructions to the new tag
 3. `check_readme_version.sh` verifies the result
-4. Commit the README changes to main (`docs:` prefix, so no new release is triggered)
+4. Commit the README changes on a branch and open a PR (`docs:` prefix, so no new release is triggered)
 
 ## Version detection order
 
@@ -119,6 +119,8 @@ If none are found the scripts exit 1 with a clear message.
   format, `pin_readme_version.sh` won't touch it: pass it with `--pattern`.
 - **A line must name the repo.** A bare `git checkout v1.0.0` on its own line is neither
   rewritten nor reported. An `origin` remote is required.
+- **A checkout must follow its clone directly.** `git clone ... && cd <repo> && git checkout v1.0.0`
+  works. With another folder name, or a `git fetch` in between, the ref is neither rewritten nor reported.
 - **Commit the README changes.** Running `pin_readme_version.sh` modifies files but
   does not commit. Stage and commit after verifying with `check_readme_version.sh`.
 - **Check script should run before `git commit`, not after.** Wire it into pre-commit

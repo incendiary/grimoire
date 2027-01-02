@@ -16,7 +16,6 @@ The owner decides; this task deletes nothing.
 - The original review (`REVIEW.md` 2.2) found about 40 skills never used on one machine,
   but could not see the second machine (VS Code and JetBrains). RA-06 added
   `scripts/usage-report.py`, which reads transcripts and MCP logs from any number of machines.
-- `session-skill-extractor` runs from a Stop hook and is not counted; always `keep` it.
 - A skill can be valuable but rare (for example `publish-history-wipe`, `incident-*`).
   Low use alone is not a reason to archive; "never used and duplicated elsewhere" is.
 - Archive means: move to `archive/<name>/` (excluded from install). Not deletion.

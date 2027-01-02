@@ -172,7 +172,7 @@ present and the enforcement command verifies them on install.
 | pip-tools | `requirements.txt` (with `--generate-hashes`) | sha256 | `pip install --require-hashes -r requirements.txt` |
 | poetry | `poetry.lock` | sha256 (built-in) | `poetry install` |
 | pipenv | `Pipfile.lock` | sha256 (built-in) | `pipenv install --deploy` |
-| uv | `uv.lock` | sha256 (built-in) | `uv sync --frozen` |
+| uv | `uv.lock` | sha256 (built-in) | `uv sync --locked` |
 
 **pip-tools note:** `requirements.txt` without `--generate-hashes` contains only version
 pins, not content hashes. Generating a bare requirements file is not equivalent to a
@@ -215,11 +215,11 @@ Replace the anti-pattern with the toolchain-appropriate enforcement command:
 - run: uv sync
 
 # RIGHT
-- run: uv sync --frozen
+- run: uv sync --locked
 ```
 
-`pip install -r requirements.txt` without `--require-hashes` does NOT verify hashes even
-if they are present in the file. The flag is mandatory.
+pip checks hashes by itself when any requirement has a `--hash`. Keep `--require-hashes` so that
+the install fails if the file has none.
 
 #### 3. Treat the lockfile as a reviewed, committed artefact
 
@@ -261,8 +261,8 @@ packages do not match what was committed, fail the build.
 
 **uv:**
 ```yaml
-- run: uv sync --frozen
-# --frozen already fails if uv.lock would change
+- run: uv sync --locked
+# --locked already fails if uv.lock is out of date
 ```
 
 #### 5. Layer `pip-audit` as a complementary CVE check
@@ -282,10 +282,6 @@ Gate CI on at minimum a high-severity threshold. Accept that some findings requi
 a separate triage process.
 
 ### Gotchas
-- **`pip install -r requirements.txt` does NOT verify hashes** even if hashes are
-  present in the file. The `--require-hashes` flag is mandatory. This is the single most
-  common misconfiguration.
-
 - **pip-tools `requirements.txt` without `--generate-hashes` has no hashes at all.**
   A version-pinned requirements file (`requests==2.28.0`) is not equivalent to a hash-pinned
   one. Generate with: `pip-compile --generate-hashes requirements.in`
@@ -293,8 +289,8 @@ a separate triage process.
 - **Poetry git and path dependencies do not have PyPI hashes.** These are expected to lack
   registry hashes and are not suspicious. The script flags them as informational only.
 
-- **`uv sync` without `--frozen` may silently update `uv.lock` in CI.** Always use
-  `--frozen` (or the alias `--locked`) in CI pipelines.
+- **`uv sync` without `--locked` may silently update `uv.lock` in CI.** Always use `--locked`.
+  `--frozen` is not the same: it installs from the lock without checking it against `pyproject.toml`.
 
 - **`pipenv install` without `--deploy` can ignore the lockfile** in some pipenv versions
   and fall back to resolving from `Pipfile`. Always use `--deploy`.
@@ -349,16 +345,18 @@ a separate triage process.
 
    For each high-value dependency (auth libraries, crypto, infrastructure SDKs):
 
+   `npm view` returns only a URL and a predicate type, so fetch the attestation itself:
+
    ```bash
-   npm view <package>@<version> dist.attestations --json
+   curl -fsS "$(npm view <package>@<version> dist.attestations.url)" |
+     jq '.attestations[] | select(.predicateType=="https://slsa.dev/provenance/v1")
+         | .bundle.dsseEnvelope.payload | @base64d | fromjson | .predicate'
    ```
 
-   From the output, verify:
-   - `predicateType` contains `slsa-provenance` or `npm-publish-provenance`
-   - `sourceRepositoryURI` matches the expected GitHub/GitLab repository URL
-   - `buildTrigger` is `push` or a CI event, not `manual` (manual local publishes are
-     a red flag for packages that claim to be CI-built)
-   - `runInvocationURI` points to a real CI run URL that matches the repository
+   For a GitHub Actions build, verify:
+   - `buildDefinition.externalParameters.workflow.repository` is the expected repository
+   - `buildDefinition.internalParameters.github.event_name` is an event you expect, such as `push` or `release`
+   - `runDetails.metadata.invocationId` points to a real run in that repository
 
    If `dist.attestations` is null or absent: the package has no provenance attestation.
    This is expected for packages published before npm 9.5.0 introduced provenance (2023).
@@ -371,7 +369,7 @@ a separate triage process.
    |-------|---------|--------|
    | Signed + provenance, all fields match | Best case | Accept |
    | Signed, no provenance | Published before provenance support | Accept for established packages; flag for new/updated |
-   | Signature present but provenance `sourceRepositoryURI` doesn't match claimed repo | Mismatch | Investigate before installing |
+   | Signature present but provenance source repository doesn't match claimed repo | Mismatch | Investigate before installing |
    | Signature verification failed | Content or signature tampered | Do not install; raise with team |
    | No signature at all on a recently-published package | Unusual publish path | Flag for review |
 
@@ -400,10 +398,10 @@ a separate triage process.
 
 - **Sigstore's Rekor transparency log is append-only.** A valid attestation today was
   valid at publish time and will remain verifiable indefinitely. A package with an
-  attestation claiming a `sourceRepositoryURI` that doesn't exist or doesn't contain
+  attestation claiming a source repository that doesn't exist or doesn't contain
   that package's code is a strong indicator of a compromised publish.
 
 ### Script
 - `check-provenance.sh`: runs `npm audit signatures`, parses results by category
-  (verified/missing/failed), checks provenance details for named critical packages,
+  (verified/missing/failed), checks that named critical packages have an attestation,
   and reports PASS/FAIL with actionable findings

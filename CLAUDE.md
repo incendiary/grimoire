@@ -7,7 +7,7 @@ Read this at session start; merge with global `~/.claude/CLAUDE.md`.
 
 ## Repo overview
 
-Private skill library (cloned locally; path varies per machine).
+Skill library (cloned locally; path varies per machine).
 Skills live in `clusters/<cluster>/<skill>/`: a `SKILL.md` (with `name`/`description`
 frontmatter) and zero or more scripts or templates. No per-skill or cluster READMEs:
 `SKILLS.md` is the generated index (`bash scripts/gen-catalogue.sh`), and open work lives

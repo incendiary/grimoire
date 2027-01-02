@@ -49,15 +49,12 @@ gh issue list --state open
 # Recent CI runs (last 5)
 gh run list --limit 5
 
-# Tags and releases
+# Tags and releases (the list marks the release GitHub shows as Latest)
 gh release list --limit 10
 git tag --sort=-creatordate | head -10
 
 # Stale branches (merged but not deleted)
 git branch -r --merged main | grep -v 'main\|HEAD'
-
-# Verify latest release is marked Latest on GitHub
-gh release view --json tagName,name,isLatest,publishedAt
 ```
 
 ### 2. Read ALL nested READMEs

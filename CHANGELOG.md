@@ -75,6 +75,13 @@ workflow.
 - `ci-local`: conflicting version pins count as unpinned; `--no-hook` overrides `--install-hook`.
 - `ci-local`: steps run with `CI=true` and no input; a failed `--sync` and the JavaScript fixer no longer change later steps.
 - CI rejects bash 4 case conversion and an unreadable `registry.json`.
+- `review-skill` checks for commands that run on load, frontmatter hooks and `allowed-tools`, and records the commit it reviewed.
+- `plan-decompose` writes nothing before approval and gives worktree agents paths they can read; `plan-model-tier` asks about destructive work first.
+- `roadmap-plan`: the checker now reports an empty field before a bulleted label, and ignores headings inside code fences.
+- `deps-integrity` recommends `uv sync --locked`, corrects when pip checks hashes, and reads provenance from the attestation itself.
+- Workflow templates pin actions to commit SHAs on current releases, and the `global.json` example uses a full SDK version.
+- `orient`, `release-readme-pin`, `tf-guardrails`, `review-codebase` and `ci-standards`: removed an invalid `gh` field, fixed the pre-commit hook language, and corrected steps that other skills or scripts do not support.
+- Removed references to the retired session-end hook, a missing script, and an API key path that `grimoire-extract` does not have.
 
 ### Added
 
