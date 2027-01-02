@@ -81,5 +81,5 @@ echo "Skipped:   ${skipped} (no Type: field)"
 echo ""
 if [[ ${generated} -gt 0 ]]; then
     echo "Prompt files ready. Point VS Code to:"
-    echo "  \"chat.promptFilesLocations\": [{\"path\": \"${PROMPTS_DIR}\"}]"
+    echo "  \"chat.promptFilesLocations\": {\"${PROMPTS_DIR}\": true}"
 fi

@@ -6,8 +6,10 @@ set -euo pipefail
 # What it does:
 #   1. Checks if MCP is supported in JetBrains IDE
 #   2. Builds the MCP server (npm ci + tsc) — if supported
-#   3. Detects a JetBrains MCP config path (or uses --mcp-path)
+#   3. Uses Junie's user config, ~/.junie/mcp/mcp.json (or --mcp-path)
 #   4. Merges grimoire server entry into mcp.json
+# AI Assistant has no documented config file: paste the entry under
+# Settings | Tools | AI Assistant | Model Context Protocol (MCP).
 #
 # Usage:
 #   bash install-jetbrains.sh
@@ -54,7 +56,7 @@ while [[ $# -gt 0 ]]; do
             echo "Options:"
             echo "  --apply              Edit configuration without interactive prompt"
             echo "  --dry-run            Print target config and exit without writing"
-            echo "  --mcp-path <path>    Explicit path to JetBrains MCP config file"
+            echo "  --mcp-path <path>    MCP config file (default: ~/.junie/mcp/mcp.json, read by Junie)"
             echo "  --skip-mcp-check     Proceed even if MCP appears unavailable"
             echo ""
             exit 0
@@ -72,48 +74,6 @@ detect_mcp_support_jetbrains() {
     # JetBrains typically supports MCP, so we assume true by default
     # Return false only if explicitly restricted (which is rare)
     return 0  # MCP supported
-}
-
-
-
-detect_default_mcp_path() {
-    local -a candidates=()
-    case "$(uname -s)" in
-        Darwin)
-            candidates+=(
-                "${HOME}/.junie/mcp.json"
-                "${HOME}/Library/Application Support/JetBrains/Junie/mcp.json"
-                "${HOME}/Library/Application Support/JetBrains/AI Assistant/mcp.json"
-            )
-            ;;
-        Linux)
-            candidates+=(
-                "${HOME}/.junie/mcp.json"
-                "${HOME}/.config/JetBrains/Junie/mcp.json"
-                "${HOME}/.config/JetBrains/AI Assistant/mcp.json"
-            )
-            ;;
-        MINGW*|MSYS*|CYGWIN*)
-            if [[ -n "${APPDATA:-}" ]]; then
-                candidates+=(
-                    "${APPDATA}/JetBrains/Junie/mcp.json"
-                    "${APPDATA}/JetBrains/AI Assistant/mcp.json"
-                )
-            fi
-            ;;
-    esac
-
-    local candidate
-    for candidate in "${candidates[@]}"; do
-        if [[ -f "${candidate}" ]]; then
-            echo "${candidate}"
-            return 0
-        fi
-    done
-
-    if [[ ${#candidates[@]} -gt 0 ]]; then
-        echo "${candidates[0]}"
-    fi
 }
 
 echo "=== grimoire JetBrains MCP setup ==="
@@ -148,13 +108,7 @@ fi
 build_mcp_server "[1/3]"
 
 echo "[2/3] Resolving JetBrains MCP config path..."
-MCP_PATH="${MCP_PATH_OVERRIDE:-$(detect_default_mcp_path)}"
-
-if [[ -z "${MCP_PATH}" ]]; then
-    echo "ERROR: Could not determine MCP path automatically."
-    echo "Use: bash install-jetbrains.sh --mcp-path /absolute/path/to/mcp.json"
-    exit 1
-fi
+MCP_PATH="${MCP_PATH_OVERRIDE:-${HOME}/.junie/mcp/mcp.json}"
 
 echo "  Target: ${MCP_PATH}"
 
@@ -162,11 +116,10 @@ echo "[3/3] Configuring MCP server entry..."
 
 MCP_CONFIG=$("${NODE_BIN}" -e "
 const config = {
-  servers: {
+  mcpServers: {
     grimoire: {
       command: process.argv[1],
-      args: [process.argv[2]],
-      type: 'stdio'
+      args: [process.argv[2]]
     }
   }
 };
@@ -189,7 +142,7 @@ merge_mcp_config() {
     local server_js_path="$2"
     local node_bin="$3"
 
-    "${NODE_BIN}" -e "
+    "${NODE_BIN}" -e "${JSONC_JS}
 const fs = require('fs');
 const mcpPath = process.argv[1];
 const serverJsPath = process.argv[2];
@@ -199,8 +152,7 @@ let existing = {};
 try {
   if (fs.existsSync(mcpPath)) {
     const raw = fs.readFileSync(mcpPath, 'utf8');
-    const cleaned = raw.replace(/^\uFEFF/, '').replace(/,(\s*[}\]])/g, '\$1');
-    existing = JSON.parse(cleaned.trim() || '{}');
+    existing = parseJsonc(raw);
   }
 } catch (e) {
   console.error('  ERROR: cannot parse mcp.json (it may contain comments), so it was not changed: ' + e.message);
@@ -208,13 +160,11 @@ try {
   process.exit(1);
 }
 
-if (!existing.servers) existing.servers = {};
-existing.servers.grimoire = {
+if (!existing.mcpServers) existing.mcpServers = {};
+existing.mcpServers.grimoire = {
   command: nodeBin,
-  args: [serverJsPath],
-  type: 'stdio'
+  args: [serverJsPath]
 };
-if (!existing.inputs) existing.inputs = [];
 
 fs.writeFileSync(mcpPath, JSON.stringify(existing, null, 2) + '\n');
 console.log('  ✓ mcp.json updated — grimoire MCP server registered');
