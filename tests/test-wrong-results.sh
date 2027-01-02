@@ -46,14 +46,29 @@ git clone -b main https://github.com/me/tool.git
 pip install git+https://github.com/me/tool@v1.0.0
 - uses: me/tool/action@master
 - uses: actions/checkout@v4.1.7
+- uses: me/tool@v1.1.0-rc1 # after actions/checkout@v4.1.7
+git clone -b main https://github.com/other/x && git clone -b main https://github.com/me/tool
+git clone https://github.com/me/tool && cd tool && git checkout v1.0.0
 - uses: other/tool@main
 git clone -b main https://github.com/me/tool-extras
 DOC
 assert "check fails on a stale pin" bash -c "! bash '${DEVOPS}/release-readme-pin/check_readme_version.sh'"
 bash "${DEVOPS}/release-readme-pin/pin_readme_version.sh" > /dev/null
-assert "pins this repo's refs" test "$(grep -cE '(-b |@)v1\.2\.0' README.md)" = 3
-assert "leaves other projects alone" test "$(grep -cE 'checkout@v4\.1\.7|other/tool@main|-b main https://github.com/me/tool-extras' README.md)" = 3
+cat > expected <<'DOC'
+git clone -b v1.2.0 https://github.com/me/tool.git
+pip install git+https://github.com/me/tool@v1.2.0
+- uses: me/tool/action@v1.2.0
+- uses: actions/checkout@v4.1.7
+- uses: me/tool@v1.2.0 # after actions/checkout@v4.1.7
+git clone -b main https://github.com/other/x && git clone -b v1.2.0 https://github.com/me/tool
+git clone https://github.com/me/tool && cd tool && git checkout v1.2.0
+- uses: other/tool@main
+git clone -b main https://github.com/me/tool-extras
+DOC
+assert "pins this repo's refs and no others" diff expected README.md
 assert "check passes after pinning" bash "${DEVOPS}/release-readme-pin/check_readme_version.sh"
+echo 'pip install git+https://github.com/me/tool@v1.1.0-rc1' > README.md
+assert "check fails on a prerelease pin" bash -c "! bash '${DEVOPS}/release-readme-pin/check_readme_version.sh'"
 
 # --- roadmap-sync ---
 fresh sync
@@ -66,6 +81,8 @@ assert "--apply needs item numbers" bash -c "! python3 '${DEVOPS}/roadmap-sync/u
 assert "nothing written without numbers" cmp ROADMAP.md before
 sync --apply 2 > /dev/null || true
 assert "ticks only the numbered item" test "$(grep '\[x\]' ROADMAP.md)" = "- [x] Add login page"
+printf -- '- [ ] Unrelated work\n' > ROADMAP.md
+assert "--apply with no matches fails" bash -c "! python3 '${DEVOPS}/roadmap-sync/update_roadmap.py' --apply 1"
 
 # --- roadmap picker (the script inside SKILL.md) ---
 fresh pick
@@ -89,7 +106,10 @@ lock() {
     bash "${DEVOPS}/deps-integrity/check-lockfile-integrity.sh"
 }
 assert "workspace links pass" lock sha512-abc
-assert "a sha1 hash fails" bash -c "$(declare -f lock); DEVOPS='${DEVOPS}'; ! lock sha1-abc"
+echo '{"lockfileVersion":3,"packages":{"node_modules/b":{"integrity":"sha1-abc"}}}' > package-lock.json
+assert "a sha1 hash fails" bash -c "! bash '${DEVOPS}/deps-integrity/check-lockfile-integrity.sh'"
+echo '{"dependencies":{"b":{"integrity":"sha1-abc"}}}' > package-lock.json
+assert "sha1 with no lockfileVersion fails" bash -c "! bash '${DEVOPS}/deps-integrity/check-lockfile-integrity.sh'"
 
 # --- ci-standards: test baseline ---
 fresh base

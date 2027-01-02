@@ -82,12 +82,12 @@ def main() -> None:
 
     if not unchecked:
         print("No unchecked roadmap items found.")
-        return
+        sys.exit(1 if args.apply else 0)  # asked to tick, ticked nothing
 
     issues = fetch_closed_issues(args.limit)
     if not issues:
         print("No closed issues found.")
-        return
+        sys.exit(1 if args.apply else 0)  # asked to tick, ticked nothing
 
     print(f"=== update-roadmap ===")
     print(f"  README        : {readme_path}")
@@ -111,7 +111,7 @@ def main() -> None:
     if not proposed:
         print("  No confident matches found between closed issues and roadmap items.")
         print("  Try --min-score 1 or review manually.")
-        return
+        sys.exit(1 if args.apply else 0)  # asked to tick, ticked nothing
 
     unknown = set(args.apply or []) - {line_idx + 1 for line_idx, _, _ in proposed}
     if unknown:

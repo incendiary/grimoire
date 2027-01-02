@@ -104,10 +104,7 @@ fi
 
 # ── Rewrite ───────────────────────────────────────────────────────────────
 # repin.py moves @ref, "-b ref" and "checkout ref" (main, master or vX.Y.Z) to
-# the current version, only on lines that name this repo (owner/repo).
-
-# shellcheck disable=SC2016  # \& is a sed backreference, not a shell expression
-ESC_VER=$(printf '%s\n' "$VERSION" | sed 's/[[\.*^$()+?{|]/\\&/g')
+# the current version, only where they belong to this repo (owner/repo).
 
 CHANGED=0
 
@@ -115,6 +112,8 @@ for readme in "${READMES[@]}"; do
     # Any user-supplied --pattern expressions, with the VERSION_TAG placeholder filled in
     SED_SCRIPT=""
     for extra in "${EXTRA_PATTERNS[@]+"${EXTRA_PATTERNS[@]}"}"; do
+        # shellcheck disable=SC2016  # \& is a sed backreference, not a shell expression
+        ESC_VER=$(printf '%s\n' "$VERSION" | sed 's/[[\.*^$()+?{|]/\\&/g')
         resolved="${extra//VERSION_TAG/${ESC_VER}}"
         SED_SCRIPT+="${resolved};"
     done

@@ -108,12 +108,15 @@ data = json.load(open(lockfile_path))
 missing = []
 total = 0
 
+def has_sha512(info):
+    return any(h.startswith("sha512-") for h in info.get("integrity", "").split())
+
 def check_packages(packages, prefix=""):
     for name, info in packages.items():
         if not isinstance(info, dict):
             continue
         total_ref[0] += 1
-        if "integrity" not in info:
+        if not has_sha512(info):
             missing.append(name)
         # Recurse into nested dependencies (lockfile v1 format)
         if "dependencies" in info:
@@ -131,7 +134,7 @@ if "packages" in data:
         if "node_modules/" not in name or info.get("link"):
             continue
         total_ref[0] += 1
-        if not any(h.startswith("sha512-") for h in info.get("integrity", "").split()):
+        if not has_sha512(info):
             missing.append(name)
 # lockfile v1: top-level "dependencies" key
 elif "dependencies" in data:

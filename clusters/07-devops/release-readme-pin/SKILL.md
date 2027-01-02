@@ -73,7 +73,8 @@ Add to `.pre-commit-config.yaml`:
       always_run: true
 ```
 
-Or for a project not using grimoire directly:
+Or for a project not using grimoire directly (copy `repin.py` next to
+`check_readme_version.sh`, which runs it):
 
 ```yaml
 - repo: local
@@ -88,7 +89,7 @@ Or for a project not using grimoire directly:
 
 ### Step 5 — Wire into CI (optional)
 
-Add a step to your CI workflow:
+Add a step to your CI workflow, with `check_readme_version.sh` and `repin.py` both committed:
 
 ```yaml
 - name: Check README version pins
