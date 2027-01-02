@@ -78,5 +78,5 @@ tag, and publishes the GitHub release in one step. Never bump versions or create
   the version, tag, and release.
 - A version-sync CI check (VERSION equals latest tag) will be red on the release PR itself.
   Do not make it a required check.
-- To create releases for old tags that never got one, use `scripts/release-backfill.sh`
-  in the grimoire repo.
+- To create a release for an old tag that never got one:
+  `gh release create <tag> --verify-tag --generate-notes`.

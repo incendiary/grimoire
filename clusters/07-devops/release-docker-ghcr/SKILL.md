@@ -1,6 +1,6 @@
 ---
 name: release-docker-ghcr
-description: "Builds, tests and pushes Docker images to GitHub Container Registry, tagged to the current release version with an optional GPU variant, and updates the README Docker section. Use when cutting a release that needs a container image, or when asked to 'publish to GHCR', 'build and push the Docker image', or 'add Docker deployment instructions'. Part of releasing; start with release."
+description: "Publishes Docker images to GitHub Container Registry from a GitHub Actions workflow that tests the image before pushing and tags it with the release version, and covers the README Docker section. Use when cutting a release that needs a container image, or when asked to 'publish to GHCR', 'build and push the Docker image', or 'add Docker deployment instructions'. Part of releasing; start with release."
 ---
 # release-docker-ghcr
 
@@ -9,169 +9,109 @@ description: "Builds, tests and pushes Docker images to GitHub Container Registr
 > **Type:** instructional
 
 ## Description
-Builds, tags, and pushes Docker images to GitHub Container Registry (GHCR) pinned to
-the current release version. Handles an optional GPU variant automatically. Updates the
-README with versioned deployment instructions. Includes a post-build test script that
-verifies each image variant actually starts and responds correctly.
+Publishes a Docker image to GitHub Container Registry (GHCR) from GitHub Actions, using the
+official `docker/*` actions and the job's own `GITHUB_TOKEN`. The image is built from the
+release tag, tested, and only then pushed.
 
-Invoke when: cutting a release and need to ship a container image, asked to "publish
-to GHCR", "build and push the Docker image", or "add Docker deployment instructions".
+Invoke when: cutting a release that needs a container image, asked to "publish to GHCR",
+"build and push the Docker image", or "add Docker deployment instructions".
 
 ## Context needed
-- Whether the repo has a `Dockerfile` in the root (CPU) and/or a GPU variant
-  (`Dockerfile.gpu`, `Dockerfile.cuda`, `docker/Dockerfile.gpu`)
-- Whether there is a `docker-compose.yml` or `compose.yml` for multi-service testing
-- The current release version (detected automatically from `VERSION` file or git tag)
-- `GITHUB_TOKEN` set in the environment
+- The `Dockerfile` path, and any GPU variant
+- A smoke command that exits 0 when the image works (for a server, start it and probe it)
+- How releases are cut (see `release`)
 
-## One-time setup
+## Workflow example
 
-### Enable GHCR writes
-By default GitHub tokens from `gh auth token` have `read:packages` scope only.
-To push images, you need `write:packages`:
+Save as `.github/workflows/docker.yml` and change the smoke command.
+
+```yaml
+name: Publish image
+
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: . # the checked-out tag, not the ref that started the run
+          load: true
+          tags: candidate
+      - name: Smoke test
+        run: docker run --rm candidate --version
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=${{ env.TAG }}
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+```
+
+A release created with `GITHUB_TOKEN`, as release-please does, does not start other
+workflows. Call this one from the release workflow instead:
+
+```yaml
+  image:
+    needs: release-please # which must expose release_created and tag_name as job outputs
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}
+```
+
+## README Docker section
+
+Add or update `## Docker` with the versioned commands, through a PR:
 
 ```bash
-# Option A — use gh CLI token (if it has write:packages)
-export GITHUB_TOKEN=$(gh auth token)
-
-# Option B — create a PAT with write:packages and repo scopes
-# Settings → Developer settings → Personal access tokens → Fine-grained
-# Permissions: Contents (read), Packages (write)
-export GITHUB_TOKEN=ghp_...
+docker pull ghcr.io/owner/repo:vX.Y.Z
+docker run --rm ghcr.io/owner/repo:vX.Y.Z
 ```
-
-### Login to GHCR
-```bash
-echo "$GITHUB_TOKEN" | docker login ghcr.io -u <github-username> --password-stdin
-```
-`docker-publish.sh` does this automatically if `GITHUB_TOKEN` is set.
-
-### Make package public (optional, first push only)
-After the first push: GitHub → your package → Package settings → Change visibility → Public.
-
-## Workflow
-
-### Step 1 — Dry run to verify detection
-
-```bash
-bash docker-publish.sh --dry-run
-```
-
-Prints: detected version, inferred image name, CPU Dockerfile path, GPU Dockerfile path
-(if found), compose file (if found). Makes no changes.
-
-### Step 2 — Build, test, push
-
-```bash
-bash docker-publish.sh --update-readme
-```
-
-What this does:
-1. Logs in to `ghcr.io` using `GITHUB_TOKEN`
-2. Builds CPU image: `ghcr.io/<owner>/<repo>:vX.Y.Z` and `:latest`
-3. Runs `docker-test.sh` for the CPU image (exits 1 if container fails)
-4. If GPU Dockerfile found: builds `:vX.Y.Z-gpu` and `:latest-gpu`; runs GPU test
-5. If compose file found: runs compose test (up → ps → assert healthy → down)
-6. Pushes all verified tags to GHCR
-7. Updates the `## Docker` section in `README.md` with versioned pull+run commands
-
-### Step 3 — Commit the README update
-
-```bash
-git add README.md
-git commit -m "docs: update Docker deployment instructions to vX.Y.Z"
-```
-
-## What the README Docker section looks like after update
-
-```markdown
-## Docker
-
-Pull and run the latest release:
-
-### CPU
-
-```bash
-docker pull ghcr.io/owner/repo:v1.2.11
-docker run --rm ghcr.io/owner/repo:v1.2.11
-```
-
-### GPU (CUDA)
-
-```bash
-docker pull ghcr.io/owner/repo:v1.2.11-gpu
-docker run --rm --gpus all ghcr.io/owner/repo:v1.2.11-gpu
-```
-
-### docker-compose
-
-```bash
-docker compose up
-```
-```
-
-## Post-build testing (`docker-test.sh`)
-
-Run standalone at any point to verify images are healthy:
-
-```bash
-bash docker-test.sh                          # test current version images
-bash docker-test.sh --cmd "python -c 'import app'"   # custom smoke command
-bash docker-test.sh --no-gpu                 # skip GPU test
-bash docker-test.sh --compose-file path/to/compose.yml
-```
-
-**CPU test:** `docker run --rm <image>:vX.Y.Z` — exits 0 = pass.
-
-**GPU test:**
-1. `docker run --rm --gpus all <image>:vX.Y.Z-gpu nvidia-smi` — confirms GPU visible
-2. `docker run --rm --gpus all <image>:vX.Y.Z-gpu <smoke-command>` — confirms app starts
-
-If the host has no NVIDIA runtime, the GPU test is skipped with a `[SKIP]` notice.
-
-**Compose test:**
-1. `docker compose -f <file> up -d --wait` (waits for healthchecks if defined)
-2. `docker compose -f <file> ps` — asserts all services are `running` or `healthy`
-3. `docker compose -f <file> down`
-
-## Flags reference
-
-### docker-publish.sh
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--image <uri>` | inferred from git remote | Override GHCR image URI |
-| `--dockerfile <path>` | `Dockerfile` | Override CPU Dockerfile |
-| `--gpu-dockerfile <path>` | auto-detected | Override GPU Dockerfile |
-| `--no-gpu` | off | Skip GPU build even if Dockerfile.gpu found |
-| `--update-readme` | off | Rewrite `## Docker` section in README.md |
-| `--skip-test` | off | Push without running docker-test.sh |
-| `--dry-run` | off | Print what would happen; build nothing |
-
-### docker-test.sh
-| Flag | Default | Description |
-|------|---------|-------------|
-| `--image <uri>` | inferred | Override image URI |
-| `--cmd <command>` | container default | Custom smoke command |
-| `--no-gpu` | off | Skip GPU test |
-| `--compose-file <path>` | auto-detected | Override compose file path |
-| `--timeout <seconds>` | 30 | Max seconds to wait for container start |
 
 ## Gotchas
-
-- **`GITHUB_TOKEN` must have `write:packages` scope.** `gh auth token` may only have
-  `read:packages` by default. Create a PAT if pushes fail with 403.
-- **GPU tests require nvidia-container-toolkit on the host.** If not installed,
-  `docker run --gpus all` will fail. `docker-test.sh` detects this and skips the GPU
-  test with `[SKIP]` rather than failing.
-- **First push makes the package private by default.** You must manually set it to
-  public in GitHub package settings after the first push if public access is needed.
-- **`--update-readme` rewrites the entire `## Docker` section.** If you have custom
-  content in that section, move it above or below — the script replaces everything
-  between `## Docker` and the next `##` heading.
-- **Always run `--dry-run` first** when using on a new repo to confirm the image name
-  and Dockerfile paths are detected correctly before building.
+- **First push makes the package private.** Change its visibility in the package settings if
+  public access is needed.
+- **GPU variant:** repeat the job with `file: Dockerfile.gpu` and a `-gpu` tag suffix. Hosted
+  runners have no GPU, so the smoke test must not need one.
+- **Refresh the pinned SHAs** with Dependabot (`package-ecosystem: github-actions`).
 
 ## Related skills
 
-- `release` — run this skill after tagging the release
-- `release-readme-pin` — pins git clone / pip install refs; Docker pull refs are handled separately by this skill
+- `release`: publish the image as part of the release
+- `release-readme-pin`: pins git clone and pip install refs; Docker pull refs are handled here
