@@ -17,6 +17,8 @@ Usage:
     python3 extract_patterns.py | python3 generate_stubs.py
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
@@ -174,7 +176,8 @@ def extract_turns(entries: list[dict], tool_result_trim: int = 500) -> list[dict
                     for block in content
                     if isinstance(block, dict) and block.get("type") == "text"
                 ]
-                turns.append({"role": entry_type, "text": "\n".join(text_parts)[:2000]})
+                if text_parts:  # a message holding only tool results or calls is not a turn
+                    turns.append({"role": entry_type, "text": "\n".join(text_parts)[:2000]})
 
     return turns
 
@@ -214,20 +217,18 @@ def detect_patterns(transcript: str, model: str) -> dict:
     # servers. It goes on stdin because other users can read process arguments.
     try:
         result = subprocess.run(
-            ["claude", "-p", "--tools", "", "--strict-mcp-config", "--model", model],
+            ["claude", "-p", "--tools", "", "--strict-mcp-config",
+             "--no-session-persistence", "--model", model],
             input=full_prompt,
             capture_output=True,
             text=True,
             timeout=120,
         )
     except subprocess.TimeoutExpired:
-        print("ERROR: claude CLI timed out after 120s.", file=sys.stderr)
-        sys.exit(1)
+        raise RuntimeError("claude CLI timed out after 120s.") from None
 
     if result.returncode != 0:
-        print(f"ERROR: claude CLI exited with code {result.returncode}", file=sys.stderr)
-        print(result.stderr, file=sys.stderr)
-        sys.exit(1)
+        raise RuntimeError(f"claude CLI exited with code {result.returncode}\n{result.stderr}")
 
     raw = result.stdout.strip()
 
@@ -242,9 +243,7 @@ def detect_patterns(transcript: str, model: str) -> dict:
     try:
         return json.loads(raw)
     except json.JSONDecodeError as e:
-        print(f"ERROR: Could not parse model response as JSON: {e}", file=sys.stderr)
-        print(f"Raw response:\n{raw}", file=sys.stderr)
-        sys.exit(1)
+        raise RuntimeError(f"Could not parse model response as JSON: {e}\nRaw response:\n{raw}") from e
 
 
 # -------------------------------------------------------------------
@@ -416,10 +415,20 @@ def main():
     print(f"Analysing {len(session_files)} session(s)...", file=sys.stderr)
 
     results = []
+    failures = 0
     for session_file in session_files:
-        result = process_session(session_file, config)
+        try:
+            result = process_session(session_file, config)
+        except (RuntimeError, OSError, UnicodeDecodeError) as e:
+            print(f"  WARNING: {session_file} not analysed: {e}", file=sys.stderr)
+            failures += 1
+            continue
         if result is not None:
             results.append(result)
+
+    if not results and failures:
+        print("ERROR: every analysis failed.", file=sys.stderr)
+        sys.exit(1)
 
     if not results:
         print("No sessions had enough turns to analyse. Nothing to report.", file=sys.stderr)

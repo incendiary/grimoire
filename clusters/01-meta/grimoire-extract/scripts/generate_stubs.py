@@ -21,6 +21,10 @@ from pathlib import Path
 from datetime import datetime
 
 STUB_TEMPLATE = """\
+---
+name: {skill_name}
+description: "{description}"
+---
 # {skill_name}
 
 > **Status:** PROPOSED — review before promoting to ~/.claude/skills/
@@ -82,12 +86,10 @@ def write_stub(pattern: dict, output_dir: Path) -> Path:
     skill_dir.mkdir(parents=True, exist_ok=True)
 
     stub_path = skill_dir / "SKILL.md"
-    # Don't overwrite an existing stub that's been manually edited
+    # Never overwrite: the stub may have been edited by hand
     if stub_path.exists():
-        existing = stub_path.read_text()
-        if "Status:** PROPOSED" not in existing:
-            print(f"  SKIP: {stub_path} exists and appears manually edited.", file=sys.stderr)
-            return stub_path
+        print(f"  SKIP: {stub_path} exists.", file=sys.stderr)
+        return stub_path
 
     occurring_sessions = pattern.get("occurring_sessions")
     if occurring_sessions and occurring_sessions > 1:
@@ -99,8 +101,13 @@ def write_stub(pattern: dict, output_dir: Path) -> Path:
     confidence = pattern.get("confidence")
     confidence_str = f"{confidence:.2f}" if isinstance(confidence, (int, float)) else "not scored"
 
+    # One line, no quotes or backslashes, and within the length check-frontmatter.sh allows
+    purpose = " ".join(str(pattern.get("proposed_skill_purpose", "")).split())
+    purpose = re.sub(r'["\\]', "", purpose)[:900]
+
     content = STUB_TEMPLATE.format(
         skill_name=skill_name,
+        description=f"Proposed skill, not yet reviewed. {purpose} Use when: to be filled in before promotion.",
         date=datetime.now().strftime("%Y-%m-%d"),
         pattern_type=pattern.get("type", "unknown"),
         count=pattern.get("count", "?"),
@@ -162,17 +169,18 @@ def main():
     parser = argparse.ArgumentParser(description="Generate SKILL.md stubs from detected patterns")
     parser.add_argument("--input", type=Path, help="JSON input file (default: stdin)")
     parser.add_argument("--output-dir", type=Path,
-                        default=Path.home() / ".claude" / "proposed-skills",
-                        help="Directory to write stubs into")
+                        help="Directory to write stubs into (default: output_dir in config.json)")
     args = parser.parse_args()
 
-    if args.input:
-        with args.input.open() as f:
-            result = json.load(f)
-    else:
-        result = json.load(sys.stdin)
+    raw = args.input.read_text() if args.input else sys.stdin.read()
+    if not raw.strip():
+        print("No input from extract_patterns.py. Nothing to generate.", file=sys.stderr)
+        return
+    result = json.loads(raw)
 
-    output_dir = args.output_dir.expanduser()
+    config_file = Path(__file__).resolve().parent.parent / "config.json"
+    config = json.loads(config_file.read_text()) if config_file.exists() else {}
+    output_dir = (args.output_dir or Path(config.get("output_dir", "~/.claude/proposed-skills"))).expanduser()
     output_dir.mkdir(parents=True, exist_ok=True)
 
     queued = [d for d in output_dir.iterdir() if d.is_dir()]
