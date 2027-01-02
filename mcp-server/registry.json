@@ -48,7 +48,7 @@
         },
         {
             "skill": "clusters/07-devops/orient-morning-run/SKILL.md",
-            "reason": "auto-merges dependabot PRs by default"
+            "reason": "--merge squash-merges dependabot PRs; never run unattended"
         },
         {
             "skill": "clusters/07-devops/publish-history-wipe/SKILL.md",
