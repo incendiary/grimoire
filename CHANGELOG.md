@@ -75,6 +75,7 @@ workflow.
 - `ci-local`: conflicting version pins count as unpinned; `--no-hook` overrides `--install-hook`.
 - `ci-local`: steps run with `CI=true` and no input; a failed `--sync` and the JavaScript fixer no longer change later steps.
 - CI rejects bash 4 case conversion and an unreadable `registry.json`.
+- `review-skill` checks for commands that run on load, frontmatter hooks and `allowed-tools`, and records the commit it reviewed.
 
 ### Added
 
