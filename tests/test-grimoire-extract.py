@@ -57,7 +57,19 @@ with tempfile.TemporaryDirectory() as tmp:
     proposed = tmp / "proposed"
     done = subprocess.run([sys.executable, script, "--output-dir", str(proposed)], input="", text=True,
                           capture_output=True, env={"PYTHONDONTWRITEBYTECODE": "1", "HOME": str(tmp)})
+    assert done.returncode == 1, "a failed extraction looked like success"
+    done = subprocess.run([sys.executable, script, "--output-dir", str(proposed)], input="{}", text=True,
+                          capture_output=True, env={"PYTHONDONTWRITEBYTECODE": "1", "HOME": str(tmp)})
     assert done.returncode == 0, done.stderr
+
+    # Two names with one slug are both kept; a skipped stub is not reported as written.
+    twins = json.dumps({"patterns": [{"proposed_skill_name": "a b"}, {"proposed_skill_name": "a-b"}]})
+    for expected in (2, 0):
+        done = subprocess.run([sys.executable, script, "--output-dir", str(tmp / "twins")], input=twins, text=True,
+                              check=True, capture_output=True, env={"PYTHONDONTWRITEBYTECODE": "1", "HOME": str(tmp)})
+        assert done.stdout.count("WROTE:") == expected, done.stdout
+        assert f"({expected} stubs generated)" in (tmp / "twins" / "_extraction-summary.md").read_text()
+    assert (tmp / "twins" / "a-b-2" / "SKILL.md").exists()
 
     # Stubs pass the frontmatter check, and a hand edit survives a rerun.
     pattern = {"proposed_skill_name": "my-stub", "proposed_skill_purpose": 'Stops "quoted"\nmistakes'}

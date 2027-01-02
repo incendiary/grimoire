@@ -432,6 +432,7 @@ def main():
 
     if not results:
         print("No sessions had enough turns to analyse. Nothing to report.", file=sys.stderr)
+        print("{}")  # empty output means failure to generate_stubs.py
         sys.exit(0)
 
     aggregated = aggregate_patterns(results, config)
