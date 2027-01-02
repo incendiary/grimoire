@@ -71,7 +71,7 @@ jobs:
           images: ghcr.io/${{ github.repository }}
           tags: |
             type=raw,value=${{ env.TAG }}
-            type=raw,value=latest,enable=${{ !github.event.release.prerelease }}
+            type=raw,value=latest,enable=${{ !github.event.release.prerelease && !contains(env.TAG, '-') }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -94,6 +94,9 @@ workflows. Call this one from the release workflow instead:
     with:
       tag: ${{ needs.release-please.outputs.tag_name }}
 ```
+
+`latest` moves only for a full release whose tag has no `-`, because `workflow_call` does not
+carry the release's prerelease flag. Adjust if your tags are prefixed, such as `pkg-v1.2.3`.
 
 ## README Docker section
 
