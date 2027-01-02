@@ -61,6 +61,11 @@ check_one() {
 
   desc="${desc_line#'description: "'}"
   desc="${desc%'"'}"
+  # shellcheck disable=SC2001  # needs a regex, not a glob
+  if grep -q '"' <<< "$(sed 's/\\.//g' <<< "$desc")"; then
+    REASON="description has an unescaped double quote"
+    return 1
+  fi
   len="${#desc}"
   if [ "$len" -lt 50 ] || [ "$len" -gt 1024 ]; then
     REASON="description is $len characters, need 50 to 1024"

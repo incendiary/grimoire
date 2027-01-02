@@ -25,6 +25,7 @@ case "$*" in
     "run list "*) printf '42\tfailure\n' ;;
 esac
 STUB
+# shellcheck disable=SC2016  # expanded by the stub
 printf '#!/bin/sh\nfor a; do [ "$a" = --staged ] && exit 1; [ "${a%%.py}" = "$a" ] || [ -e "$a" ] || exit 1; done\n' > "${TMP}/bin/ruff"
 chmod +x "${TMP}/bin/"*
 
@@ -68,6 +69,7 @@ assert "ticks only the numbered item" test "$(grep '\[x\]' ROADMAP.md)" = "- [x]
 
 # --- roadmap picker (the script inside SKILL.md) ---
 fresh pick
+# shellcheck disable=SC2016  # literal sed addresses
 sed -n '/^```bash$/,/^```$/p' "${ROOT}/clusters/01-meta/roadmap/SKILL.md" | sed '1d;/^```$/,$d' > "${TMP}/pick.sh"
 cat > ROADMAP.md <<'DOC'
 ## Open items
@@ -81,6 +83,7 @@ assert "roadmap-plan layout gives items a checkbox" grep -q -- '- \[ \] R-<n>' "
 
 # --- deps-integrity: npm lockfile ---
 fresh lock
+# shellcheck disable=SC2329  # also run through declare -f
 lock() {
     printf '{"lockfileVersion":3,"packages":{"":{},"packages/a":{"version":"1.0.0"},"node_modules/a":{"link":true},"node_modules/b":{"integrity":"%s"}}}' "$1" > package-lock.json
     bash "${DEVOPS}/deps-integrity/check-lockfile-integrity.sh"
@@ -116,5 +119,22 @@ assert "ROADMAP.md is read" grep -q 'From the roadmap file' "${TMP}/out"
 : > "${GH_LOG}"
 bash "${DEVOPS}/orient-morning-run/github-morning-run.sh" --repo me/tool > "${TMP}/out"
 assert "CI is reported with no open PRs" grep -q 'Run #42: failure' "${TMP}/out"
+
+# --- usage report ---
+fresh usage
+mkdir -p clusters/c/deps-integrity clusters-private/clusters/c/secret-study mcp-server projects
+echo '{"tools":[{"name":"deps-integrity-npm","skill":"clusters/c/deps-integrity/SKILL.md"}]}' > mcp-server/registry.json
+echo '[2027-01-01T00:00:00Z] [INFO] [tool-call] Executing: deps-integrity-npm' > mcp.log
+python3 "${ROOT}/scripts/usage-report.py" --repo . --projects projects --mcp-log mcp.log > "${TMP}/out"
+assert "MCP tool counts for its skill" grep -qE '^deps-integrity +1 ' "${TMP}/out"
+assert "private clusters are listed" grep -q '  secret-study' "${TMP}/out"
+
+# --- frontmatter ---
+fresh fm
+mkdir s
+# shellcheck disable=SC2329  # also run through declare -f
+skill() { printf -- '---\nname: s\ndescription: "%s"\n---\n' "$1" > s/SKILL.md; bash "${ROOT}/scripts/check-frontmatter.sh" s/SKILL.md; }
+assert "escaped quotes pass" skill 'Does a long enough thing. Use when asked to \"do it\" for real.'
+assert "unescaped quotes fail" bash -c "$(declare -f skill); ROOT='${ROOT}'; ! skill 'Does a long enough thing. Use when asked to \"do it\" for real.'"
 
 exit "${failed}"

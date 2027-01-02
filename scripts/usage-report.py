@@ -39,20 +39,22 @@ def file_ts(path):
 
 
 def load_current(repo):
-    clusters = repo / "clusters"
-    if not clusters.is_dir():
-        return set()
+    # Public clusters, plus any private cluster repos checked out as clusters-*/
     return {
         skill.name
-        for cluster in clusters.iterdir()
-        if cluster.is_dir()
-        for skill in cluster.iterdir()
+        for pattern in ("clusters/*/*", "clusters-*/clusters/*/*")
+        for skill in repo.glob(pattern)
         if skill.is_dir()
     }
 
 
 def load_renames(repo):
     mapping = {}
+    # MCP tool names can differ from the skill they run (deps-integrity-npm)
+    registry = repo / "mcp-server" / "registry.json"
+    if registry.exists():
+        for tool in json.loads(registry.read_text(encoding="utf-8"))["tools"]:
+            mapping[tool["name"]] = Path(tool["skill"]).parent.name
     path = repo / "scripts" / "renamed-skills.txt"
     if not path.exists():
         return mapping
