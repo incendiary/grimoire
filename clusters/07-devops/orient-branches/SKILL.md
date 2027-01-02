@@ -89,7 +89,7 @@ and `gh pr create --head <branch>`, with the title and body taken from its commi
 - Never `git push --force` to resolve divergence without user confirmation
 - Do not squash a branch into main directly — always via PR
 - If a branch name has no clear semantic meaning, show commits before acting
-- `main` is the canonical target; check for `master` as fallback. Comparisons use `origin/main`, so a stale local `main` does not matter
+- `main` is the canonical target; check for `master` as fallback. Comparisons use `origin/main`, so a stale local `main` does not matter. A branch already in an unpushed local `main` is `STALE`, never pushed
 - Conflict detection uses `git merge-tree --write-tree` (git 2.38 or later), which never touches the working tree; on older git every branch shows as `CONFLICT`
 
 ---

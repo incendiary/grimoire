@@ -173,6 +173,17 @@ git ls-remote origin > "${TMP}/refs"
 yes | bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --prune-stale > /dev/null 2>&1 || true
 assert "squash-merged: never pruned" test "$(git ls-remote origin)" = "$(cat "${TMP}/refs")"
 
+# A branch level with an unpushed local main must not be published.
+git pull -q origin main
+commit u u "unpushed main work"; git branch level
+: > "${GH_LOG}"
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --resolve > "${TMP}/out" 2>&1 || true
+assert "level with unpushed main: stale" grep -q 'STALE.* level: 0 commits ahead of local main' "${TMP}/out"
+assert "level with unpushed main: not pushed" test -z "$(git ls-remote origin refs/heads/level)"
+yes | bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --prune-stale > /dev/null 2>&1 || true
+assert "level with unpushed main: pruned" test -z "$(git branch --list level)"
+assert "level with unpushed main: commit kept" git merge-base --is-ancestor HEAD main
+
 # --- publish ---
 cd "${TMP}/work"
 echo "-----BEGIN RSA PRIVATE"" KEY-----" > key

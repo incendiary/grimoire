@@ -59,6 +59,11 @@ if git rev-parse --verify "origin/${MAIN_BRANCH}" >/dev/null 2>&1; then
     BASE="origin/${MAIN_BRANCH}"
 fi
 
+# True if every commit of $1 is on origin's main or on the local one (which may hold unpushed work).
+in_main() {
+    [[ $(git rev-list --count "${BASE}..$1") -eq 0 || $(git rev-list --count "${MAIN_BRANCH}..$1") -eq 0 ]]
+}
+
 # ─── Collect branches ───────────────────────────────────────────────────────
 
 # All local branches except main/master
@@ -125,7 +130,7 @@ for branch in "${ALL_BRANCHES[@]}"; do
         ref="origin/${branch}"
     elif git merge-base --is-ancestor "origin/${branch}" "${branch}"; then
         ref="${branch}"
-    elif [[ $(git rev-list --count "${BASE}..${branch}") -eq 0 ]]; then
+    elif in_main "${branch}"; then
         ref="origin/${branch}"  # the local copy holds nothing that main lacks
     else
         ref="${branch}"
@@ -133,9 +138,11 @@ for branch in "${ALL_BRANCHES[@]}"; do
     fi
     ahead=$(git rev-list --count "${BASE}..${ref}")
 
-    if [[ "${ahead}" -eq 0 ]]; then
+    if in_main "${ref}"; then
         STALE+=("${branch}")
-        printf "  [STALE]      %s: 0 commits ahead of %s\n" "${branch}" "${BASE}"
+        main_ref="${BASE}"
+        [[ "${ahead}" -eq 0 ]] || main_ref="local ${MAIN_BRANCH}"
+        printf "  [STALE]      %s: 0 commits ahead of %s\n" "${branch}" "${main_ref}"
         continue
     fi
 
