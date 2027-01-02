@@ -59,11 +59,6 @@ if git rev-parse --verify "origin/${MAIN_BRANCH}" >/dev/null 2>&1; then
     BASE="origin/${MAIN_BRANCH}"
 fi
 
-# True if every commit of $1 is on origin's main or on the local one (which may hold unpushed work).
-in_main() {
-    [[ $(git rev-list --count "${BASE}..$1") -eq 0 || $(git rev-list --count "${MAIN_BRANCH}..$1") -eq 0 ]]
-}
-
 # ─── Collect branches ───────────────────────────────────────────────────────
 
 # All local branches except main/master
@@ -128,17 +123,22 @@ for branch in "${ALL_BRANCHES[@]}"; do
         ref="${branch}"
     elif git merge-base --is-ancestor "${branch}" "origin/${branch}"; then
         ref="origin/${branch}"
+    elif [[ $(git rev-list --count "${MAIN_BRANCH}..${branch}") -eq 0 ]]; then
+        ref="origin/${branch}"  # the local copy holds nothing that local main lacks: push none of it
     elif git merge-base --is-ancestor "origin/${branch}" "${branch}"; then
         ref="${branch}"
-    elif in_main "${branch}"; then
-        ref="origin/${branch}"  # the local copy holds nothing that main lacks
+    elif [[ $(git rev-list --count "${BASE}..${branch}") -eq 0 ]]; then
+        ref="origin/${branch}"  # the local copy holds nothing that origin's main lacks
     else
         ref="${branch}"
         diverged=true
     fi
     ahead=$(git rev-list --count "${BASE}..${ref}")
 
-    if in_main "${ref}"; then
+    # Local main (which may be unpushed) only counts for a branch with no remote copy: a pushed
+    # branch that only local main holds still has a PR to show and a remote copy to keep.
+    if [[ "${ahead}" -eq 0 ]] ||
+        { [[ "${remote_exists}" == "false" ]] && [[ $(git rev-list --count "${MAIN_BRANCH}..${ref}") -eq 0 ]]; }; then
         STALE+=("${branch}")
         main_ref="${BASE}"
         [[ "${ahead}" -eq 0 ]] || main_ref="local ${MAIN_BRANCH}"

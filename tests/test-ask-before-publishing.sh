@@ -184,6 +184,18 @@ yes | bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --prune-stale >
 assert "level with unpushed main: pruned" test -z "$(git branch --list level)"
 assert "level with unpushed main: commit kept" git merge-base --is-ancestor HEAD main
 
+# A pushed branch that only an unpushed local main holds stays visible and is not pruned.
+git checkout -q -b feat main; commit p p "feat work"; git push -q origin feat
+git checkout -q main; git merge -q --ff-only feat
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" > "${TMP}/out" 2>&1 || true
+assert "pushed, only in local main: ready" grep -qE '(READY|HAS-PR).* feat ' "${TMP}/out"
+yes | bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --prune-stale > /dev/null 2>&1 || true
+assert "pushed, only in local main: remote kept" git ls-remote --exit-code origin refs/heads/feat
+# Fast-forwarding that branch onto more unpushed work must not publish it.
+commit w w "more unpushed main work"; git branch -f feat main
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --resolve > /dev/null 2>&1 || true
+assert "unpushed main work is not pushed to the branch" test "$(git ls-remote origin refs/heads/feat | cut -f1)" = "$(git rev-parse main~1)"
+
 # --- publish ---
 cd "${TMP}/work"
 echo "-----BEGIN RSA PRIVATE"" KEY-----" > key
