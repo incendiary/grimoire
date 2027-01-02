@@ -808,7 +808,7 @@ generate_report() {
     echo -e "${BLUE}=== Summary ===${NC}"
 
     if [[ "$RAN_ANY" != true ]]; then
-        echo -e "${YELLOW}0 steps executed — nothing runnable was discovered.${NC}"
+        echo -e "${YELLOW}0 steps executed: nothing was verified${NC} (${#SKIPPED_JOBS[@]} step(s) skipped; check those in CI)"
         echo ""
         return
     fi
