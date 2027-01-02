@@ -147,6 +147,32 @@ assert "local-ahead: PR text" grep -q -- '--head ahead --title local work' "${GH
 assert "diverged: flagged" grep -q 'CONFLICT.*split.*DIVERGED' "${TMP}/out"
 assert "diverged: no PR" test -z "$(grep -- '--head split --title' "${GH_LOG}")"
 
+# --- orient-branches: squash merges, origin/HEAD, a stale local main, one push each ---
+git init -q --bare "${TMP}/remotes/o/s.git"
+git clone -q "git@github.com:o/s.git" "${TMP}/s" 2> /dev/null
+cd "${TMP}/s"
+commit f base base; git push -q origin main
+git remote set-head origin main
+git checkout -q -b squashed; commit q q "squashed work"; git push -q origin squashed
+git checkout -q -b open main; commit o o "open work"; git push -q origin open
+git checkout -q main; git merge -q --squash squashed > /dev/null; git commit -qm "squashed work (#1)"
+git push -q origin main
+git reset -q --hard HEAD~1  # local main is now behind
+git checkout -q -b fresh origin/main --no-track; commit n n "new work"; git checkout -q main
+# shellcheck disable=SC2016  # expanded by the hook
+printf '#!/bin/sh\necho "$1" >> "$GH_LOG.push"\n' > .git/hooks/pre-push; chmod +x .git/hooks/pre-push
+: > "${GH_LOG}"; rc=0
+bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --resolve > "${TMP}/out" 2>&1 || rc=$?
+assert "stale local main: --resolve finishes" test "${rc}" = 0
+assert "origin/HEAD is not listed as a branch" test -z "$(grep -E '\] +(origin|HEAD) ' "${TMP}/out")"
+assert "squash-merged: reported as merged" grep -q 'MERGED.* squashed:' "${TMP}/out"
+assert "squash-merged: no PR" test -z "$(grep -- "^pr create.*--head squashed" "${GH_LOG}")"
+assert "local-only: PR opened" grep -q -- '--head fresh --title new work --body - new work$' "${GH_LOG}"
+assert "local-only: pushed once" test "$(grep -c . "${GH_LOG}.push")" = 1
+git ls-remote origin > "${TMP}/refs"
+yes | bash "${DEVOPS}/orient-branches/branch-surface-resolve.sh" --prune-stale > /dev/null 2>&1 || true
+assert "squash-merged: never pruned" test "$(git ls-remote origin)" = "$(cat "${TMP}/refs")"
+
 # --- publish ---
 cd "${TMP}/work"
 echo "-----BEGIN RSA PRIVATE"" KEY-----" > key

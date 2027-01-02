@@ -53,6 +53,12 @@ fi
 
 git fetch --all --prune --quiet 2>/dev/null || true
 
+# Compare against the remote main: the local one may be behind, and PRs merge into the remote.
+BASE="${MAIN_BRANCH}"
+if git rev-parse --verify "origin/${MAIN_BRANCH}" >/dev/null 2>&1; then
+    BASE="origin/${MAIN_BRANCH}"
+fi
+
 # ─── Collect branches ───────────────────────────────────────────────────────
 
 # All local branches except main/master
@@ -64,8 +70,8 @@ while IFS= read -r _line; do LOCAL_BRANCHES+=("$_line"); done < <(
 # All remote branches except HEAD/main/master
 REMOTE_BRANCHES=()
 while IFS= read -r _line; do REMOTE_BRANCHES+=("$_line"); done < <(
-    git branch -r --format='%(refname:short)' \
-    | sed 's|^origin/||' \
+    git for-each-ref --format='%(refname)' refs/remotes/origin \
+    | sed 's|^refs/remotes/origin/||' \
     | grep -v "^HEAD$" \
     | grep -v "^${MAIN_BRANCH}$" \
     | sort
@@ -89,9 +95,10 @@ declare -a LOCAL_ONLY=()
 declare -a HAS_PR=()
 declare -a CONFLICT=()
 declare -a STALE=()
+declare -a MERGED=()
 
 echo "=== orient-branches ==="
-echo "Base branch: ${MAIN_BRANCH}"
+echo "Base branch: ${BASE}"
 echo "Found ${#ALL_BRANCHES[@]} branch(es) to analyse"
 echo ""
 
@@ -118,17 +125,17 @@ for branch in "${ALL_BRANCHES[@]}"; do
         ref="origin/${branch}"
     elif git merge-base --is-ancestor "origin/${branch}" "${branch}"; then
         ref="${branch}"
-    elif [[ $(git rev-list --count "${MAIN_BRANCH}..${branch}") -eq 0 ]]; then
+    elif [[ $(git rev-list --count "${BASE}..${branch}") -eq 0 ]]; then
         ref="origin/${branch}"  # the local copy holds nothing that main lacks
     else
         ref="${branch}"
         diverged=true
     fi
-    ahead=$(git rev-list --count "${MAIN_BRANCH}..${ref}")
+    ahead=$(git rev-list --count "${BASE}..${ref}")
 
     if [[ "${ahead}" -eq 0 ]]; then
         STALE+=("${branch}")
-        printf "  [STALE]      %s — 0 commits ahead of %s\n" "${branch}" "${MAIN_BRANCH}"
+        printf "  [STALE]      %s: 0 commits ahead of %s\n" "${branch}" "${BASE}"
         continue
     fi
 
@@ -154,9 +161,16 @@ for branch in "${ALL_BRANCHES[@]}"; do
     fi
 
     # Merge in memory to detect conflicts: the working tree and any merge in progress stay untouched
-    if ! git merge-tree --write-tree "${MAIN_BRANCH}" "${ref}" >/dev/null 2>&1; then
+    if ! merged_tree=$(git merge-tree --write-tree "${BASE}" "${ref}" 2>/dev/null); then
         CONFLICT+=("${branch}|${ahead}|${ref}")
         printf "  [CONFLICT]   %s — %d commit(s) — MERGE CONFLICT DETECTED\n" "${branch}" "${ahead}"
+        continue
+    fi
+
+    # A squash merge leaves the commits "ahead", but merging them again would change nothing.
+    if [[ "${merged_tree}" == "$(git rev-parse "${BASE}^{tree}")" ]]; then
+        MERGED+=("${branch}")
+        printf "  [MERGED]     %s: its changes are already in %s\n" "${branch}" "${BASE}"
         continue
     fi
 
@@ -180,6 +194,7 @@ printf "  LOCAL-ONLY:   %d\n" "${#LOCAL_ONLY[@]}"
 printf "  HAS-PR:       %d\n" "${#HAS_PR[@]}"
 printf "  CONFLICT:     %d\n" "${#CONFLICT[@]}"
 printf "  STALE:        %d\n" "${#STALE[@]}"
+printf "  MERGED:       %d\n" "${#MERGED[@]}"
 echo ""
 
 # ─── Surface conflicts ───────────────────────────────────────────────────────
@@ -191,9 +206,9 @@ if [[ ${#CONFLICT[@]} -gt 0 ]]; then
         echo ""
         echo "  Branch: ${branch} (${ahead} commit(s))"
         echo "  Commits:"
-        git log --oneline "${MAIN_BRANCH}..${ref}" | sed 's/^/    /'
+        git log --oneline "${BASE}..${ref}" | sed 's/^/    /'
         echo "  Files changed:"
-        git diff --stat "${MAIN_BRANCH}...${ref}" | tail -1 | sed 's/^/    /'
+        git diff --stat "${BASE}...${ref}" | tail -1 | sed 's/^/    /'
         echo ""
         echo "  Suggested resolution options:"
         echo "    a) Cherry-pick individual commits onto a clean branch"
@@ -212,7 +227,8 @@ if [[ "${RESOLVE}" == "true" ]]; then
             branch="${entry%%|*}"
             echo "  Pushing ${branch}..."
             git push -u origin "${branch}"
-            READY+=("${entry}")
+            IFS='|' read -r branch ahead ref <<< "${entry}"
+            READY+=("${branch}|${ahead}|origin/${branch}")  # already pushed
         done
         echo ""
     fi
@@ -232,10 +248,10 @@ if [[ "${RESOLVE}" == "true" ]]; then
             fi
 
             # Build PR title from last commit subject
-            pr_title=$(git log --format="%s" "${MAIN_BRANCH}..${ref}" | head -1)
+            pr_title=$(git log --format="%s" "${BASE}..${ref}" | head -1)
 
             # Build PR body from all commit subjects
-            pr_body=$(git log --format="- %s" "${MAIN_BRANCH}..${ref}")
+            pr_body=$(git log --format="- %s" "${BASE}..${ref}")
 
             NO_COLOR=1 GH_PAGER='' gh pr create \
                 --base "${MAIN_BRANCH}" \
