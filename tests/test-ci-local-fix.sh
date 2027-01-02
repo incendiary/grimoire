@@ -282,6 +282,51 @@ assert "named action listed" grep -q 'skip.*Deep scan.*trufflesecurity/truffleho
 assert "reusable workflow listed" grep -q 'skip.*shared.*lint.yml' "${TMP}/out"
 if grep -Eq 'checkout|setup-python' "${TMP}/out"; then echo "FAIL: plumbing actions listed"; failed=1; fi
 
+rm -rf "${TMP}/repo"
+git init -q "${TMP}/repo"
+mkdir -p "${TMP}/repo/.github/workflows"
+echo '{jobs: {a: {steps: [{run: "true"}]}}}' > "${TMP}/repo/.github/workflows/ci.yml"
+
+# --no-hook beats --install-hook (the MCP tool always passes --no-hook).
+rm -f "${TMP}/repo/.git/hooks/pre-push"
+if (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --no-hook --install-hook) > "${TMP}/out" 2>&1; then
+    echo "FAIL: --no-hook --install-hook succeeded"; failed=1
+fi
+assert "--no-hook wins" test ! -e "${TMP}/repo/.git/hooks/pre-push"
+
+# Installing into another repo by a relative script path must still point at this script.
+mkdir -p "${TMP}/tool"
+cp "${SCRIPT}" "${TMP}/tool/local-ci.sh"
+(cd "${TMP}/tool" && /bin/bash local-ci.sh --install-hook pre-push "${TMP}/repo") > /dev/null
+assert "hook in another repo points at the script" grep -q "tool/local-ci.sh\" --gate" "${TMP}/repo/.git/hooks/pre-push"
+
+# A linked worktree's .git is a file; hooks live in the main repository.
+git -C "${TMP}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m base
+git -C "${TMP}/repo" worktree add -q "${TMP}/linked" 2>/dev/null
+rm -f "${TMP}/repo/.git/hooks/pre-push"
+(cd "${TMP}/linked" && /bin/bash "${SCRIPT}" --install-hook pre-push) > "${TMP}/out" 2>&1 || true
+assert "linked worktree: hook installed where git runs it" test -x "${TMP}/repo/.git/hooks/pre-push"
+
+# core.hooksPath: git ignores .git/hooks, and the other directory may serve every repo.
+rm -f "${TMP}/repo/.git/hooks/pre-push"
+git -C "${TMP}/repo" config core.hooksPath "${TMP}/shared-hooks"
+if (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --install-hook pre-push) > "${TMP}/out" 2>&1; then
+    echo "FAIL: core.hooksPath: install reported success"; failed=1
+fi
+assert "core.hooksPath: nothing written" test ! -e "${TMP}/shared-hooks" -a ! -e "${TMP}/repo/.git/hooks/pre-push"
+git -C "${TMP}/repo" config --unset core.hooksPath
+
+# If the wrapper cannot be written, the hook it moved aside goes back.
+mkdir -p "${TMP}/nocat"
+printf '#!/bin/sh\nexit 1\n' > "${TMP}/nocat/cat"; chmod +x "${TMP}/nocat/cat"
+printf '#!/bin/sh\n# mine\n' > "${TMP}/repo/.git/hooks/pre-push"
+if (cd "${TMP}/repo" && PATH="${TMP}/nocat:${PATH}" /bin/bash "${SCRIPT}" --install-hook pre-push) > "${TMP}/out" 2>&1; then
+    echo "FAIL: unwritable wrapper: install reported success"; failed=1
+fi
+assert "unwritable wrapper: original hook restored" grep -q mine "${TMP}/repo/.git/hooks/pre-push"
+assert "unwritable wrapper: no sidecar left" test ! -e "${TMP}/repo/.git/hooks/pre-push.local-ci-prev"
+rm "${TMP}/repo/.git/hooks/pre-push"
+
 # python3 -S hides site-packages, so PyYAML is missing.
 printf '#!/bin/sh\nexec "%s" -S "$@"\n' "$(command -v python3)" > "${TMP}/e2e/python3"
 chmod +x "${TMP}/e2e/python3"

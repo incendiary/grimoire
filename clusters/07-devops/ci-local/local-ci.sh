@@ -227,17 +227,25 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-cd "$REPO_ROOT" || exit 1
-
 # Absolute path to this script, so the installed hook works from any repo layout.
+# Resolved before the cd, which would break a relative invocation path.
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
+cd "$REPO_ROOT" || exit 1
 
 HOOK_MARKER="# managed-by: local-ci"
 
+# Where git looks for hooks: in a linked worktree .git is a file, not a directory.
+hooks_dir() {
+    git rev-parse --git-path hooks 2>/dev/null
+}
+
 # True if our hook is already installed in either slot.
 have_our_hook() {
-    grep -q "$HOOK_MARKER" .git/hooks/pre-commit 2>/dev/null && return 0
-    grep -q "$HOOK_MARKER" .git/hooks/pre-push   2>/dev/null && return 0
+    local dir
+    dir=$(hooks_dir) || return 1
+    grep -q "$HOOK_MARKER" "$dir/pre-commit" 2>/dev/null && return 0
+    grep -q "$HOOK_MARKER" "$dir/pre-push"   2>/dev/null && return 0
     return 1
 }
 
@@ -247,9 +255,17 @@ have_our_hook() {
 # wrapper chains it. Our own hook is simply regenerated (idempotent).
 install_to_slot() {
     local slot="$1" invocation="$2"
-    local hook=".git/hooks/$slot"
-    local sidecar=".git/hooks/${slot}.local-ci-prev"
-    mkdir -p ".git/hooks"
+    local dir hook sidecar moved=false
+    # core.hooksPath may be shared by every repository, or hold tracked files: never write there.
+    if git config --get core.hooksPath >/dev/null 2>&1; then
+        echo -e "  ${RED}✗ $slot hook not installed:${NC} core.hooksPath is set, so git ignores this repo's own hooks."
+        echo "    Call $SCRIPT_PATH from your $slot hook yourself, or unset core.hooksPath and install again."
+        return 1
+    fi
+    dir=$(hooks_dir) || { echo -e "  ${RED}✗ $slot hook not installed:${NC} not a git repository."; return 1; }
+    hook="$dir/$slot"
+    sidecar="$dir/${slot}.local-ci-prev"
+    mkdir -p "$dir" || return 1
 
     if [[ -e "$hook" ]] && ! grep -q "$HOOK_MARKER" "$hook" 2>/dev/null; then
         # Foreign hook present — preserve it, never destroy it.
@@ -258,14 +274,15 @@ install_to_slot() {
             echo "    Merge the two into $hook (or delete the one you no longer need), remove $sidecar, then install again."
             return 1
         fi
-        mv "$hook" "$sidecar"
+        mv "$hook" "$sidecar" || return 1
+        moved=true
         chmod +x "$sidecar" 2>/dev/null || true
         echo -e "  ${BLUE}chained existing $slot hook${NC} → ${slot}.local-ci-prev (still runs first)"
     fi
 
     # The wrapper always runs the sidecar first (if present) and honours its
     # exit code, so a chained gitleaks/framework hook keeps its blocking power.
-    cat > "$hook" <<HOOK
+    cat > "$hook" <<HOOK || { [[ "$moved" == true ]] && mv -f "$sidecar" "$hook"; echo -e "  ${RED}✗ $slot hook not installed:${NC} cannot write $hook"; return 1; }
 #!/bin/bash
 $HOOK_MARKER — do not remove this line; it marks the hook as ours.
 # Runs any pre-existing hook first (preserved as ${slot}.local-ci-prev),
@@ -303,7 +320,9 @@ exit 0" || return 1
             return 1
             ;;
     esac
-    echo "   Uninstall: rm .git/hooks/$slot   (if it chained a prior hook, mv .git/hooks/${slot}.local-ci-prev back)"
+    local dir
+    dir=$(hooks_dir)
+    echo "   Uninstall: rm $dir/$slot   (if it chained a prior hook, mv $dir/${slot}.local-ci-prev back)"
 }
 
 # On a normal run with no local-ci hook anywhere, auto-install the pre-push
@@ -780,6 +799,10 @@ generate_report() {
 
 main() {
     if [[ "$INSTALL_HOOK_ONLY" == true ]]; then
+        if [[ "$NO_HOOK" == true ]]; then
+            echo -e "${RED}✗ no hook installed: --no-hook overrides --install-hook${NC}"
+            exit 1
+        fi
         install_hook "$INSTALL_HOOK_SLOT" || exit 1
         return 0
     fi
