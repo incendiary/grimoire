@@ -88,4 +88,33 @@ lock() {
 assert "workspace links pass" lock sha512-abc
 assert "a sha1 hash fails" bash -c "$(declare -f lock); DEVOPS='${DEVOPS}'; ! lock sha1-abc"
 
+# --- ci-standards: test baseline ---
+fresh base
+mkdir -p .github/workflows
+echo 'runs-on: ubuntu-latest' > .github/workflows/ci.yml
+bash "${DEVOPS}/ci-standards/check-test-baseline.sh" . > "${TMP}/out" || true
+assert "ubuntu-latest is not a test step" grep -q 'no test step' "${TMP}/out"
+echo '      - run: bash tests/run.sh' >> .github/workflows/ci.yml
+bash "${DEVOPS}/ci-standards/check-test-baseline.sh" . > "${TMP}/out" || true
+assert "a tests/ step counts" grep -q 'test step found' "${TMP}/out"
+
+# --- py-lint --staged with a deletion ---
+fresh lint
+echo 'x = 1' > gone.py; echo 'y = 1' > kept.py; git add .; git commit -qm base
+git rm -q gone.py; echo 'y = 2' > kept.py; git add kept.py
+assert "a deleted file does not fail --staged" bash "${DEVOPS}/py-lint/lint-gate.sh" --staged
+
+# --- orient: roadmap items ---
+fresh compass
+echo '- [ ] Support six-digit codes' > README.md
+echo '- [ ] From the roadmap file' > ROADMAP.md
+bash "${DEVOPS}/orient/repo-compass.sh" --repo me/tool > "${TMP}/out"
+assert "an item containing 'git' is listed" grep -q 'six-digit' "${TMP}/out"
+assert "ROADMAP.md is read" grep -q 'From the roadmap file' "${TMP}/out"
+
+# --- orient-morning-run with no open PRs ---
+: > "${GH_LOG}"
+bash "${DEVOPS}/orient-morning-run/github-morning-run.sh" --repo me/tool > "${TMP}/out"
+assert "CI is reported with no open PRs" grep -q 'Run #42: failure' "${TMP}/out"
+
 exit "${failed}"

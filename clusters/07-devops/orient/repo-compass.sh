@@ -91,9 +91,9 @@ else
 fi
 echo ""
 
-# ── README roadmap items ─────────────────────────────────────────────────────
-echo "--- Unchecked README roadmap items ---"
-UNCHECKED=$(grep -rn '^\- \[ \]' --include='README*' . 2>/dev/null | grep -v '.git' || true)
+# ── Roadmap items ─────────────────────────────────────────────────────
+echo "--- Unchecked roadmap items (README, ROADMAP.md) ---"
+UNCHECKED=$(grep -rn '^\- \[ \]' --include='README*' --include='ROADMAP.md' --exclude-dir=.git . 2>/dev/null || true)
 if [[ -z "$UNCHECKED" ]]; then
     echo "  None — roadmap is fully checked"
 else
