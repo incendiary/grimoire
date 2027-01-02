@@ -13,7 +13,7 @@ description: "Run a structured predictive review of an entire codebase to find r
 Run a structured, predictive review of an entire codebase — not just current bugs, but
 risks that will materialise as the project grows. Produces a written findings document
 suitable for embedding in the repo README or a dedicated `REVIEW.md`. After completing
-the review, optionally calls `roadmap-sync` to move the action items to a dedicated
+the review, optionally moves the action items to a dedicated
 file with enough detail for a lesser-capable agent to execute independently.
 
 Invoke when: "review this codebase holistically", "what issues should I expect",
@@ -254,14 +254,13 @@ with `pd.read_csv()`. Files >200MB will OOM the process.
 
 ---
 
-### Phase 8: Embed and trigger roadmap-sync
+### Phase 8: Embed the findings
 
 1. Write the review document to `REVIEW.md` at repo root (or append to `README.md`
    under `## Code Review` if the repo has no separate REVIEW.md yet).
 2. Extract every action item to the roadmap section of the README (`## Roadmap`):
    - Paste as `- [ ] RA-N: <title>` checkboxes
-3. Call `roadmap-sync` to move roadmap items to a dedicated file (`PROJECT-ROADMAP.md`
-   or `ROADMAP.md`) if the README roadmap is getting long (>15 items).
+3. Move the roadmap items to a dedicated `ROADMAP.md` if the README roadmap is getting long (>15 items).
 4. Commit as:
    ```
    docs: add holistic review findings and action roadmap

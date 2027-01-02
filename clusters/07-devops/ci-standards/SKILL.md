@@ -68,7 +68,7 @@ bump versions or create tags by hand; `release` sets release-please up where it 
 | Rule | Detail |
 |------|--------|
 | CI workflow must include test step | No repo ships without automated tests |
-| Baseline tests always present | Version-sync test, clone-ref test (see below) |
+| Baseline tests always present | Clone-ref test; version-sync test only without release-please (see below) |
 | Periodic test execution | Schedule CI runs (not just on PR) — catches env drift |
 | Fix flaky tests immediately | Flaky test = production bug; never skip or retry-until-green |
 | Add test for every production bug | If it broke once without a test, it will break again |
@@ -79,7 +79,7 @@ bump versions or create tags by hand; `release` sets release-please up where it 
 **Baseline tests to install in every repo:**
 
 ```bash
-# Test: VERSION file matches latest git tag
+# Test: VERSION file matches latest git tag (omit with release-please: red on the release PR)
 test_version_sync() {
   version=$(cat VERSION)
   tag=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//')
@@ -164,7 +164,7 @@ README.md
 
 ---
 
-### 10. Code quality / formatting
+### 7. Code quality / formatting
 
 **Standard:** Every repo has a formatter and linter configured; both gate CI.
 

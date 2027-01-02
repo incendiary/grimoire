@@ -80,6 +80,7 @@ workflow.
 - `roadmap-plan`: the checker now reports an empty field before a bulleted label, and ignores headings inside code fences.
 - `deps-integrity` recommends `uv sync --locked`, corrects when pip checks hashes, and reads provenance from the attestation itself.
 - Workflow templates pin actions to commit SHAs on current releases, and the `global.json` example uses a full SDK version.
+- `orient`, `release-readme-pin`, `tf-guardrails`, `review-codebase` and `ci-standards`: removed an invalid `gh` field, fixed the pre-commit hook language, and corrected steps that other skills or scripts do not support.
 
 ### Added
 
