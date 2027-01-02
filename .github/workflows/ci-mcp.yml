@@ -8,6 +8,9 @@ on:
       - ".github/workflows/ci-mcp.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     name: Build, lint and test

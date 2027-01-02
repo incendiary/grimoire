@@ -63,6 +63,18 @@ workflow.
 - Seven scripts in `py-lint`, `tf-guardrails`, `release-readme-pin`, `deps-integrity` and `orient-branches` used bash 4 builtins and failed on macOS's bash 3.2; rewritten, with a CI gate against `mapfile`, `readarray` and `declare -A`. `release-readme-pin` scripts now skip `node_modules`.
 - `check-roadmap-sync.sh --check` no longer fails every PR opened on a later day than the last ROADMAP regeneration (it compared the Last updated stamp against today).
 - RA-19 and RA-20 briefs: Dependabot already exists; RA-20 pins whatever versions are current.
+- `ci-local`: only exit code 127 counts as a missing tool, so a failing step that prints "command not found" now
+  blocks, as does a missing repo script.
+- `ci-local`: the pre-commit hook is report-only, so it can no longer hide a bad commit from the pre-push gate.
+  Reinstall existing hooks with `--install-hook pre-commit` to pick this up.
+- `ci-local`: workflow steps can no longer rewrite the real global Git config.
+- `ci-local`: steps with `env:`, `GITHUB_*` or an unsupported `shell:` are skipped as unverified; `shell: bash` uses
+  `pipefail`; `continue-on-error` is honoured.
+- `ci-local`: hooks install correctly from a relative path and in linked worktrees; with `core.hooksPath` set,
+  installing fails. A failed install keeps the original hook.
+- `ci-local`: conflicting version pins count as unpinned; `--no-hook` overrides `--install-hook`.
+- `ci-local`: steps run with `CI=true` and no input; a failed `--sync` and the JavaScript fixer no longer change later steps.
+- CI rejects bash 4 case conversion and an unreadable `registry.json`.
 
 ### Added
 

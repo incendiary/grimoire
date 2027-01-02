@@ -221,7 +221,8 @@ push_gate() {
     git -C "${repo}" config user.email test@example.invalid
     git -C "${repo}" remote add origin "${remote}"
     git -C "${repo}" add .
-    git -C "${repo}" commit -qm "badly formatted"
+    (cd "${repo}" && /bin/bash "${SCRIPT}" --install-hook pre-commit) > /dev/null
+    git -C "${repo}" commit -qm "badly formatted" > /dev/null 2>&1
     echo dirty > "${repo}/other.txt"
     (cd "${repo}" && /bin/bash "${SCRIPT}" --install-hook pre-push) > /dev/null
 
@@ -281,6 +282,162 @@ assert "action listed as unverified" grep -q 'skip.*gitleaks/gitleaks-action.*un
 assert "named action listed" grep -q 'skip.*Deep scan.*trufflesecurity/trufflehog' "${TMP}/out"
 assert "reusable workflow listed" grep -q 'skip.*shared.*lint.yml' "${TMP}/out"
 if grep -Eq 'checkout|setup-python' "${TMP}/out"; then echo "FAIL: plumbing actions listed"; failed=1; fi
+
+# gate_passes NAME WORKFLOW
+gate_passes() {
+    echo "$2" > "${TMP}/repo/.github/workflows/ci.yml"
+    if run_local_ci --gate; then echo "ok: $1: gate passes"; else echo "FAIL: $1: gate blocked"; cat "${TMP}/out"; failed=1; fi
+}
+rm -rf "${TMP}/repo"
+git init -q "${TMP}/repo"
+mkdir -p "${TMP}/repo/.github/workflows"
+
+gate_blocks "test output that says command not found" '{jobs: {a: {steps: [{run: "echo x: command not found; false"}]}}}'
+gate_passes "a missing tool (exit 127)" '{jobs: {a: {steps: [{run: no-such-tool-here}]}}}'
+
+# env: is not applied, so a step that has any is skipped: without it the step may do something else.
+printf '#!/bin/sh\n: > marker\n' > "${TMP}/repo/all.sh"; chmod +x "${TMP}/repo/all.sh"
+for name in DEPLOY DRY_RUN; do
+    rm -f "${TMP}/repo/marker"
+    gate_passes "${name}: true wrapper" "{env: {${name}: true}, jobs: {a: {steps: [{run: ./all.sh}]}}}"
+    assert "${name}: true wrapper did not run" test ! -e "${TMP}/repo/marker"
+    assert "${name}: reason shown" grep -q 'skip.*step has env, which ci-local does not apply' "${TMP}/out"
+done
+
+# listed_skipped WORKFLOW...
+listed_skipped() {
+    local wf
+    for wf in "$@"; do
+        echo "${wf}" > "${TMP}/repo/.github/workflows/ci.yml"
+        run_local_ci --list
+        assert "skipped: ${wf}" grep -q 'Runnable: 0 ' "${TMP}/out"
+    done
+}
+# shellcheck disable=SC2016  # literal workflow text
+listed_skipped '{jobs: {a: {env: {TOOL: aws}, steps: [{run: "\"$TOOL\" s3 sync . x"}]}}}' \
+    '{jobs: {a: {steps: [{run: "true", env: {A: b}}]}}}' \
+    '{env: "${{ fromJSON(vars.E) }}", jobs: {a: {steps: [{run: "true"}]}}}' \
+    '{jobs: {a: {steps: [{run: "echo x >> \"$GITHUB_PATH\""}]}}}' \
+    '{jobs: {a: {steps: [{run: "true", shell: python}]}}}' \
+    '{jobs: {a: {steps: [{run: "true", shell: pwsh}]}}}' \
+    '{jobs: {a: {steps: [{run: "true", shell: "bash -el {0}"}]}}}'
+
+# shell: bash means pipefail on GitHub; the unnamed default does not.
+gate_blocks "step shell: bash" '{jobs: {a: {steps: [{run: "false | cat", shell: bash}]}}}'
+gate_blocks "job default shell: bash" '{jobs: {a: {defaults: {run: {shell: bash}}, steps: [{run: "false | cat"}]}}}'
+gate_blocks "workflow default shell: bash" '{defaults: {run: {shell: bash}}, jobs: {a: {steps: [{run: "false | cat"}]}}}'
+gate_passes "default shell" '{jobs: {a: {steps: [{run: "false | cat"}]}}}'
+gate_passes "shell: sh" '{defaults: {run: {shell: bash}}, jobs: {a: {steps: [{run: "false | cat", shell: sh}]}}}'
+
+# A script missing from the repo is a broken workflow, not a missing tool.
+gate_blocks "missing repo script" '{jobs: {a: {steps: [{run: ./missing-script.sh}]}}}'
+for sh in /bin/bash /bin/dash; do  # they word the error differently; sh is dash on Ubuntu
+    printf '#!%s\n./missing-script.sh\n' "${sh}" > "${TMP}/repo/outer.sh"; chmod +x "${TMP}/repo/outer.sh"
+    gate_blocks "${sh} script calling a missing script" '{jobs: {a: {steps: [{run: ./outer.sh}]}}}'
+    printf '#!%s\nmissing-tool-xyz\n' "${sh}" > "${TMP}/repo/outer.sh"
+    gate_passes "${sh} script calling a missing tool" '{jobs: {a: {steps: [{run: ./outer.sh}]}}}'
+done
+
+gate_passes "step continue-on-error" '{jobs: {a: {steps: [{run: "false", continue-on-error: true}, {run: echo ran > after}]}}}'
+assert "step continue-on-error: later steps run" test -e "${TMP}/repo/after"
+assert "step continue-on-error: failure is not called a pass" grep -q '0 failed.*1 failed but allowed\|1 failed but allowed' "${TMP}/out"
+if grep -q 'All executed steps passed' "${TMP}/out"; then echo "FAIL: allowed failure reported as all passed"; failed=1; fi
+rm -f "${TMP}/repo/after"
+gate_passes "job continue-on-error" '{jobs: {a: {continue-on-error: true, steps: [{run: "false"}, {run: echo ran > after}]}}}'
+assert "job continue-on-error: job still stops" test ! -e "${TMP}/repo/after"
+# shellcheck disable=SC2016  # ${{ }} is GitHub's syntax
+gate_blocks "continue-on-error from an expression" '{jobs: {a: {steps: [{run: "false", continue-on-error: "${{ matrix.x }}"}]}}}'
+
+# Two workflows pin different versions: neither is "CI's", so nothing is rewritten.
+echo '{jobs: {a: {steps: [{run: pip install black==1.2.3}]}}}' > "${TMP}/repo/.github/workflows/a.yml"
+echo '{jobs: {b: {steps: [{run: pip install black==9.9.9}, {run: black --check .}]}}}' > "${TMP}/repo/.github/workflows/ci.yml"
+rm -f "${TMP}/log"
+PATH="${TMP}/bin:${PATH}" run_local_ci
+assert "conflicting pins: no rewrite" test ! -e "${TMP}/log"
+rm "${TMP}/repo/.github/workflows/a.yml"
+
+# Steps must not rewrite the user's real Git identity, but still see it.
+mkdir -p "${TMP}/home"
+printf '[user]\n\tname = Real Name\n\temail = real@example.invalid\n' > "${TMP}/home/.gitconfig"
+cp "${TMP}/home/.gitconfig" "${TMP}/gitconfig.orig"
+# shellcheck disable=SC2016  # literal workflow text
+echo '{jobs: {a: {steps: [{run: "test \"$(git config user.name)\" = \"Real Name\" && git config --global user.email ci@example.invalid && test \"$(git config user.email)\" = ci@example.invalid"}]}}}' \
+    > "${TMP}/repo/.github/workflows/ci.yml"
+assert "git config --global: step sees and sets identity" env -u GIT_CONFIG_GLOBAL -u XDG_CONFIG_HOME HOME="${TMP}/home" \
+    /bin/bash -c "cd '${TMP}/repo' && /bin/bash '${SCRIPT}' --gate --no-hook"
+assert "git config --global: real config untouched" cmp "${TMP}/home/.gitconfig" "${TMP}/gitconfig.orig"
+
+# Steps see CI=true and no terminal input, so watch-mode runners exit.
+# shellcheck disable=SC2016  # literal workflow text
+echo '{jobs: {a: {steps: [{run: "test \"$CI\" = true && ! read -r x"}]}}}' > "${TMP}/repo/.github/workflows/ci.yml"
+assert "CI=true and empty stdin" bash -c "echo input | (cd '${TMP}/repo' && env -u CI /bin/bash '${SCRIPT}' --gate --no-hook)"
+
+# A failed --sync must not leave its half-built venv active.
+mkdir -p "${TMP}/repo/.git/gal-venv/bin" "${TMP}/galbad"
+printf '#!/bin/sh\nexit 1\n' > "${TMP}/galbad/pip"; chmod +x "${TMP}/galbad/pip"
+echo "PATH='${TMP}/galbad':\$PATH; export VIRTUAL_ENV=galbad" > "${TMP}/repo/.git/gal-venv/bin/activate"
+cat > "${TMP}/repo/.github/workflows/ci.yml" <<'YAML'
+jobs:
+  a:
+    steps:
+      - run: pip --version >/dev/null 2>&1 || true
+      - run: pip install ruff==1.2.3 || true
+      - run: case "${VIRTUAL_ENV:-}$PATH" in *galbad*) exit 1 ;; esac
+YAML
+PATH="${TMP}/bin:${PATH}" assert "failed --sync is undone" run_local_ci --sync --gate
+
+# The JS fixer's re-check must not move later steps into the job's directory.
+mkdir -p "${TMP}/repo/sub/node_modules/prettier"
+echo '{"version": "1.2.3"}' > "${TMP}/repo/sub/node_modules/prettier/package.json"
+echo '{"packages": {"node_modules/prettier": {"version": "1.2.3"}}}' > "${TMP}/repo/sub/package-lock.json"
+printf '#!/bin/sh\ncase " $* " in *" --check "*) [ -e fixed ] ;; *) : > fixed ;; esac\n' > "${TMP}/bin/prettier"
+printf '#!/bin/sh\nexit 0\n' > "${TMP}/bin/npm"
+chmod +x "${TMP}/bin/prettier" "${TMP}/bin/npm"
+echo at-root > "${TMP}/repo/root-marker"
+echo '{jobs: {a: {steps: [{run: npm ci, working-directory: sub}, {run: prettier --check ., working-directory: sub}]}, b: {steps: [{run: test -e root-marker}]}}}' \
+    > "${TMP}/repo/.github/workflows/ci.yml"
+PATH="${TMP}/bin:${PATH}" run_local_ci
+assert "JS fix: later steps run from the root" grep -q '3 passed, 0 failed' "${TMP}/out"
+
+# --no-hook beats --install-hook (the MCP tool always passes --no-hook).
+rm -f "${TMP}/repo/.git/hooks/pre-push"
+if (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --no-hook --install-hook) > "${TMP}/out" 2>&1; then
+    echo "FAIL: --no-hook --install-hook succeeded"; failed=1
+fi
+assert "--no-hook wins" test ! -e "${TMP}/repo/.git/hooks/pre-push"
+
+# Installing into another repo by a relative script path must still point at this script.
+mkdir -p "${TMP}/tool"
+cp "${SCRIPT}" "${TMP}/tool/local-ci.sh"
+(cd "${TMP}/tool" && /bin/bash local-ci.sh --install-hook pre-push "${TMP}/repo") > /dev/null
+assert "hook in another repo points at the script" grep -q "tool/local-ci.sh\" --gate" "${TMP}/repo/.git/hooks/pre-push"
+
+# A linked worktree's .git is a file; hooks live in the main repository.
+git -C "${TMP}/repo" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m base
+git -C "${TMP}/repo" worktree add -q "${TMP}/linked" 2>/dev/null
+rm -f "${TMP}/repo/.git/hooks/pre-push"
+(cd "${TMP}/linked" && /bin/bash "${SCRIPT}" --install-hook pre-push) > "${TMP}/out" 2>&1 || true
+assert "linked worktree: hook installed where git runs it" test -x "${TMP}/repo/.git/hooks/pre-push"
+
+# core.hooksPath: git ignores .git/hooks, and the other directory may serve every repo.
+rm -f "${TMP}/repo/.git/hooks/pre-push"
+git -C "${TMP}/repo" config core.hooksPath "${TMP}/shared-hooks"
+if (cd "${TMP}/repo" && /bin/bash "${SCRIPT}" --install-hook pre-push) > "${TMP}/out" 2>&1; then
+    echo "FAIL: core.hooksPath: install reported success"; failed=1
+fi
+assert "core.hooksPath: nothing written" test ! -e "${TMP}/shared-hooks" -a ! -e "${TMP}/repo/.git/hooks/pre-push"
+git -C "${TMP}/repo" config --unset core.hooksPath
+
+# If the wrapper cannot be written, the hook it moved aside goes back.
+mkdir -p "${TMP}/nocat"
+printf '#!/bin/sh\nexit 1\n' > "${TMP}/nocat/cat"; chmod +x "${TMP}/nocat/cat"
+printf '#!/bin/sh\n# mine\n' > "${TMP}/repo/.git/hooks/pre-push"
+if (cd "${TMP}/repo" && PATH="${TMP}/nocat:${PATH}" /bin/bash "${SCRIPT}" --install-hook pre-push) > "${TMP}/out" 2>&1; then
+    echo "FAIL: unwritable wrapper: install reported success"; failed=1
+fi
+assert "unwritable wrapper: original hook restored" grep -q mine "${TMP}/repo/.git/hooks/pre-push"
+assert "unwritable wrapper: no sidecar left" test ! -e "${TMP}/repo/.git/hooks/pre-push.local-ci-prev"
+rm "${TMP}/repo/.git/hooks/pre-push"
 
 # python3 -S hides site-packages, so PyYAML is missing.
 printf '#!/bin/sh\nexec "%s" -S "$@"\n' "$(command -v python3)" > "${TMP}/e2e/python3"

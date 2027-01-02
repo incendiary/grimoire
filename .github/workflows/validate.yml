@@ -43,11 +43,11 @@ jobs:
       - name: Lint all shell scripts
         if: ${{ !cancelled() }}
         run: find . -name "*.sh" -not -path "./.git/*" -not -path "./clusters-*/*" -exec shellcheck {} +
-      - name: Scripts must run on macOS bash 3.2 (no mapfile, readarray, declare -A)
+      - name: Scripts must run on macOS bash 3.2 (no mapfile, readarray, declare -A, case conversion)
         if: ${{ !cancelled() }}
         run: |
-          if grep -rnE '^\s*(mapfile|readarray)\b|declare -A' --include='*.sh' . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.claude; then
-            echo "ERROR: bash 4 builtins found; macOS ships bash 3.2"
+          if grep -rnE '^\s*(mapfile|readarray)\b|declare -A|\$\{[A-Za-z0-9_]+(\[[^]]*\])?[,^]' --include='*.sh' . --exclude-dir=.git --exclude-dir=node_modules --exclude-dir=.claude; then
+            echo "ERROR: bash 4 features found; macOS ships bash 3.2"
             exit 1
           fi
       - name: Assert every skill directory has SKILL.md
@@ -81,6 +81,9 @@ jobs:
       - name: ci-local runs the fixer that matches the failed step
         if: ${{ !cancelled() }}
         run: bash tests/test-ci-local-fix.sh
+      - name: Workflow checks catch what they are for
+        if: ${{ !cancelled() }}
+        run: bash tests/test-workflow-checks.sh
       - name: Dependency gates fail when nothing was verified
         if: ${{ !cancelled() }}
         run: bash tests/test-deps-integrity.sh
@@ -111,7 +114,9 @@ jobs:
         run: |
           set -e
           failed=0
-          for skill_path in $(python3 -c "import json; r=json.load(open('mcp-server/registry.json')); [print(t['skill']) for t in r['tools']]"); do
+          # Assigned first: a failure inside "for x in $(...)" is discarded.
+          skills=$(python3 -c "import json; r=json.load(open('mcp-server/registry.json')); [print(t['skill']) for t in r['tools']]")
+          for skill_path in $skills; do
             if [ ! -f "$skill_path" ]; then
               echo "ERROR: registry entry points to missing file: $skill_path"
               failed=1
@@ -127,7 +132,8 @@ jobs:
         run: |
           set -e
           failed=0
-          for script in $(python3 -c "import json; [print(t['script'].split()[0]) for t in json.load(open('mcp-server/registry.json'))['tools']]"); do
+          scripts=$(python3 -c "import json; [print(t['script'].split()[0]) for t in json.load(open('mcp-server/registry.json'))['tools']]")
+          for script in $scripts; do
             if [ ! -f "$script" ]; then
               echo "ERROR: registry script missing: $script"
               failed=1

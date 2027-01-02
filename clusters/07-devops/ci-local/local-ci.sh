@@ -13,7 +13,7 @@
 # ruff in an ephemeral venv (inside .git/, never your own venv).
 #
 # Hooks (never clobber): can install itself into a git hook slot —
-#   --install-hook pre-commit  → fast lint subset, informational (never blocks)
+#   --install-hook pre-commit  → fast lint subset, report-only (never blocks or fixes)
 #   --install-hook pre-push    → full run, fail-closed (--gate; blocks a red push)
 # A pre-existing hook in the slot (e.g. the pre-commit framework / gitleaks) is
 # preserved as a sidecar and still runs first — installs COMPLEMENT, never
@@ -24,7 +24,8 @@
 # non-zero on a genuine check failure, or when an auto-fix changed files (the
 # commit being pushed lacks the fix), so the pre-push hook blocks the push.
 # --strict also counts local toolchain gaps (missing tools) as failures.
-# --no-hook never offers or installs a hook on a normal run.
+# --no-hook never offers or installs a hook, and overrides --install-hook.
+# --report-only runs the checks without auto-fixing (used by the pre-commit hook).
 
 set -u
 # Git sets these for hooks; a step that runs git elsewhere would act on this repo instead.
@@ -47,12 +48,15 @@ SYNC_REQUESTED=false  # --sync: build CI's pinned toolchain before running
 GATE=false            # --gate: exit non-zero on real failures (for a blocking hook)
 STRICT=false          # --strict: toolchain gaps also fail the gate (implies --gate)
 NO_HOOK=false         # --no-hook: never offer or auto-install a hook
+REPORT_ONLY=false     # --report-only: never auto-fix
+STEP_PIPEFAIL=""      # non-empty when the step being run says `shell: bash`
 HARD_FAILURES=0       # count of genuine check failures (excludes local toolchain gaps)
 
 # Results tracking
 declare -a PASSED_JOBS=()
 declare -a FAILED_JOBS=()
 declare -a FIXED_JOBS=()
+declare -a ALLOWED_FAILURES=() # failed, but CI's continue-on-error lets them
 declare -a SKIPPED_JOBS=()
 declare -a SKIPPED_AFTER_FAILURE=()
 declare -a FAILED_JOB_KEYS=()  # bash 3.2 (macOS default) has no associative
@@ -140,7 +144,7 @@ print_tool_status() {
     if [[ -z "$lv" ]]; then
         echo -e "  ${YELLOW}• $tool not installed locally${NC} — its step will report a toolchain issue"
     elif [[ -z "$pin" ]]; then
-        echo -e "  ${YELLOW}⚠ $tool $lv local; CI does not pin it${NC} — parity unverifiable, auto-fix disabled (report-only)"
+        echo -e "  ${YELLOW}⚠ $tool $lv local; CI does not pin one version${NC} — parity unverifiable, auto-fix disabled (report-only)"
     elif [[ "$lv" == "$pin" ]]; then
         echo -e "  ${GREEN}✓ $tool $lv${NC} matches CI pin — auto-fix enabled"
     else
@@ -185,6 +189,7 @@ build_sync_env() {
             echo -e "  ${RED}✗ could not create venv — staying report-only.${NC}"; echo ""; return 1
         fi
     fi
+    local old_path="$PATH" old_venv="${VIRTUAL_ENV:-}"
     # shellcheck disable=SC1091
     source "$venv_dir/bin/activate" 2>/dev/null || {
         echo -e "  ${RED}✗ could not activate venv — staying report-only.${NC}"; echo ""; return 1; }
@@ -195,6 +200,8 @@ build_sync_env() {
         echo ""
         return 0
     fi
+    PATH="$old_path"
+    if [[ -n "$old_venv" ]]; then export VIRTUAL_ENV="$old_venv"; else unset VIRTUAL_ENV; fi
     echo -e "  ${RED}✗ pip install failed — staying report-only with existing tools.${NC}"
     echo ""
     return 1
@@ -215,6 +222,7 @@ while [[ $# -gt 0 ]]; do
         --gate) GATE=true; shift ;;
         --strict) STRICT=true; GATE=true; shift ;;
         --no-hook) NO_HOOK=true; shift ;;
+        --report-only) REPORT_ONLY=true; shift ;;
         --install-hook)
             INSTALL_HOOK_ONLY=true
             # Optional slot argument: --install-hook pre-commit|pre-push
@@ -227,17 +235,25 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-cd "$REPO_ROOT" || exit 1
-
 # Absolute path to this script, so the installed hook works from any repo layout.
+# Resolved before the cd, which would break a relative invocation path.
 SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+
+cd "$REPO_ROOT" || exit 1
 
 HOOK_MARKER="# managed-by: local-ci"
 
+# Where git looks for hooks: in a linked worktree .git is a file, not a directory.
+hooks_dir() {
+    git rev-parse --git-path hooks 2>/dev/null
+}
+
 # True if our hook is already installed in either slot.
 have_our_hook() {
-    grep -q "$HOOK_MARKER" .git/hooks/pre-commit 2>/dev/null && return 0
-    grep -q "$HOOK_MARKER" .git/hooks/pre-push   2>/dev/null && return 0
+    local dir
+    dir=$(hooks_dir) || return 1
+    grep -q "$HOOK_MARKER" "$dir/pre-commit" 2>/dev/null && return 0
+    grep -q "$HOOK_MARKER" "$dir/pre-push"   2>/dev/null && return 0
     return 1
 }
 
@@ -247,9 +263,17 @@ have_our_hook() {
 # wrapper chains it. Our own hook is simply regenerated (idempotent).
 install_to_slot() {
     local slot="$1" invocation="$2"
-    local hook=".git/hooks/$slot"
-    local sidecar=".git/hooks/${slot}.local-ci-prev"
-    mkdir -p ".git/hooks"
+    local dir hook sidecar moved=false
+    # core.hooksPath may be shared by every repository, or hold tracked files: never write there.
+    if git config --get core.hooksPath >/dev/null 2>&1; then
+        echo -e "  ${RED}✗ $slot hook not installed:${NC} core.hooksPath is set, so git ignores this repo's own hooks."
+        echo "    Call $SCRIPT_PATH from your $slot hook yourself, or unset core.hooksPath and install again."
+        return 1
+    fi
+    dir=$(hooks_dir) || { echo -e "  ${RED}✗ $slot hook not installed:${NC} not a git repository."; return 1; }
+    hook="$dir/$slot"
+    sidecar="$dir/${slot}.local-ci-prev"
+    mkdir -p "$dir" || return 1
 
     if [[ -e "$hook" ]] && ! grep -q "$HOOK_MARKER" "$hook" 2>/dev/null; then
         # Foreign hook present — preserve it, never destroy it.
@@ -258,14 +282,15 @@ install_to_slot() {
             echo "    Merge the two into $hook (or delete the one you no longer need), remove $sidecar, then install again."
             return 1
         fi
-        mv "$hook" "$sidecar"
+        mv "$hook" "$sidecar" || return 1
+        moved=true
         chmod +x "$sidecar" 2>/dev/null || true
         echo -e "  ${BLUE}chained existing $slot hook${NC} → ${slot}.local-ci-prev (still runs first)"
     fi
 
     # The wrapper always runs the sidecar first (if present) and honours its
     # exit code, so a chained gitleaks/framework hook keeps its blocking power.
-    cat > "$hook" <<HOOK
+    cat > "$hook" <<HOOK || { [[ "$moved" == true ]] && mv -f "$sidecar" "$hook"; echo -e "  ${RED}✗ $slot hook not installed:${NC} cannot write $hook"; return 1; }
 #!/bin/bash
 $HOOK_MARKER — do not remove this line; it marks the hook as ours.
 # Runs any pre-existing hook first (preserved as ${slot}.local-ci-prev),
@@ -289,9 +314,9 @@ install_hook() {
     case "$slot" in
         pre-commit)
             install_to_slot pre-commit \
-"bash \"$SCRIPT_PATH\" --lint || true
+"bash \"$SCRIPT_PATH\" --lint --report-only || true
 exit 0" || return 1
-            echo -e "${GREEN}✓ pre-commit hook installed${NC} (fast lint, informational — never blocks)"
+            echo -e "${GREEN}✓ pre-commit hook installed${NC} (fast lint, report-only — never blocks or changes files)"
             ;;
         pre-push)
             install_to_slot pre-push \
@@ -303,7 +328,9 @@ exit 0" || return 1
             return 1
             ;;
     esac
-    echo "   Uninstall: rm .git/hooks/$slot   (if it chained a prior hook, mv .git/hooks/${slot}.local-ci-prev back)"
+    local dir
+    dir=$(hooks_dir)
+    echo "   Uninstall: rm $dir/$slot   (if it chained a prior hook, mv $dir/${slot}.local-ci-prev back)"
 }
 
 # On a normal run with no local-ci hook anywhere, auto-install the pre-push
@@ -391,8 +418,7 @@ CI_ONLY = [
                 r'\bhelm\b(?:\\\n|[^\n;|&])*\b(install|upgrade|uninstall|rollback)\b|'
                 r'(?:^|[\s;|&(])(aws|gcloud|az|kubectl|ansible-playbook|ssh|scp|rsync)[\s\\]+\S', re.M),
                                           'changes remote systems'),
-    (re.compile(r'GITHUB_OUTPUT|GITHUB_ENV|GITHUB_STEP_SUMMARY'),
-                                          'writes a CI-only GITHUB_* file'),
+    (re.compile(r'\bGITHUB_[A-Z_]+'),      'uses a CI-only GITHUB_* variable or file'),
     (re.compile(r'\bsudo\b|\bapt-get\b|\bapt\s+install\b|\byum\s+install\b|\bapk\s+add\b'),
                                           'OS package/setup step'),
 ]
@@ -443,6 +469,13 @@ def runs_on_push(doc):
     tags_only = isinstance(push, dict) and 'tags' in push and not {'branches', 'branches-ignore'} & set(push)
     return 'push' in names and not tags_only
 
+def shell_of(doc, job, step):
+    """The shell: a step names, or None for GitHub's default."""
+    for value in (step.get('shell'), *(((scope.get('defaults') or {}).get('run') or {}).get('shell') for scope in (job, doc))):
+        if value:
+            return str(value)
+    return None
+
 def classify(cmd, doc, job, step, wd):
     if not runs_on_push(doc):
         return 'SKIP', 'workflow does not run on a push or pull request'
@@ -459,7 +492,19 @@ def classify(cmd, doc, job, step, wd):
             return 'SKIP', reason
     if publishes(cmd):
         return 'SKIP', 'publishes or deploys'
+    if shell_of(doc, job, step) not in (None, 'bash', 'sh'):
+        return 'SKIP', 'shell is not plain bash or sh'
+    # Applying env: can turn a harmless command into a deploy, and dropping it can too.
+    if any(scope.get('env') not in (None, {}) for scope in (doc, job, step)):
+        return 'SKIP', 'step has env, which ci-local does not apply'
     return 'RUN', ''
+
+def allowed_to_fail(job, step):
+    """'job', 'step' or ''. Only a literal true counts; an expression is unknown, so it blocks."""
+    for name, scope in (('job', job), ('step', step)):
+        if str(scope.get('continue-on-error')).lower() == 'true':
+            return name
+    return ''
 
 def workdir(doc, job, step):
     for scope in (step, job, doc):
@@ -494,6 +539,9 @@ def read_file(rel, wd):
             continue
     return ''
 
+def add_pin(pins, name, ver):
+    pins.setdefault(name, set()).add(ver)
+
 def extract_pins(cmd, wd, pins):
     # `npm ci` installs package-lock.json exactly, so its versions are CI's pins.
     if re.search(r'\bnpm\s+ci\b', cmd):
@@ -504,32 +552,32 @@ def extract_pins(cmd, wd, pins):
         for tool in ('prettier', 'eslint'):
             ver = pkgs.get('node_modules/' + tool, {}).get('version')
             if ver:
-                pins.setdefault(tool, ver)
+                add_pin(pins, tool, ver)
     if 'install' not in cmd and 'sync' not in cmd:
         return
     if not re.search(r'\b(pip|uv|poetry)\b', cmd):
         return
     for m in PIN_RE.finditer(cmd):
-        pins.setdefault(m.group(1).lower(), m.group(2))
+        add_pin(pins, m.group(1).lower(), m.group(2))
     for m in re.finditer(r'-[rc]\s+(\S+)', cmd):
         for line in read_file(m.group(1), wd).splitlines():
             rm = PIN_RE.match(line.split('#', 1)[0].strip())
             if rm:
-                pins.setdefault(rm.group(1).lower(), rm.group(2))
+                add_pin(pins, rm.group(1).lower(), rm.group(2))
     lock = ('poetry.lock' if re.search(r'\bpoetry\s+install\b', cmd)
             else 'uv.lock' if re.search(r'\buv\s+sync\b', cmd) else None)
     if lock:
         for name, ver in LOCK_RE.findall(read_file(lock, wd)):
-            pins.setdefault(name.lower(), ver)
+            add_pin(pins, name.lower(), ver)
     if lock or re.search(r'install\s.*(?<![\w/])\.(\[[^\]]*\])?(\s|$)', cmd):
         text = read_file('pyproject.toml', wd)
         for m in re.finditer(r'"([^"]+)"', text):
             pm = PIN_RE.fullmatch(m.group(1).replace(' ', ''))
             if pm:
-                pins.setdefault(pm.group(1).lower(), pm.group(2))
+                add_pin(pins, pm.group(1).lower(), pm.group(2))
         for name, ver in POETRY_EXACT_RE.findall(text):
             if name not in ('version', 'python'):
-                pins.setdefault(name.lower(), ver)
+                add_pin(pins, name.lower(), ver)
 
 files = sorted(set(glob.glob('.github/workflows/*.yml') +
                    glob.glob('.github/workflows/*.yaml')))
@@ -577,12 +625,22 @@ with open(tmpfile, 'w') as out:
                 cmd = raw_cmd
                 if wd and wd != '.':
                     cmd = f'cd {shlex.quote(wd)} || exit 1\n{cmd}'
-                out.write(f'{status}|{b64(wf_name)}|{b64(job_name)}|{b64(step_name)}|{b64(cmd)}|{b64(reason)}\n')
-    for name, ver in pins.items():
-        out.write(f'PIN|{b64(name)}|{b64(ver)}\n')
+                pipefail = '1' if shell_of(doc, job, step) == 'bash' else ''
+                out.write(f'{status}|{b64(wf_name)}|{b64(job_name)}|{b64(step_name)}|{b64(cmd)}|{b64(reason)}|'
+                          f'{allowed_to_fail(job, step)}|{pipefail}\n')
+    # Conflicting pins mean no single version is CI's, so the tool counts as unpinned.
+    for name, vers in pins.items():
+        if len(vers) == 1:
+            out.write(f'PIN|{b64(name)}|{b64(min(vers))}\n')
 if unreadable:
     sys.exit(4)
 PYEOF
+}
+
+# Run a step's command as GitHub does: -e, plus pipefail for `shell: bash`.
+step_bash() {
+    # shellcheck disable=SC2086  # two words or none
+    bash ${STEP_PIPEFAIL:+-o pipefail} -ec "$1" </dev/null
 }
 
 # Attempt auto-fixes for common tools, then re-run to confirm. The safety
@@ -622,7 +680,7 @@ attempt_fix() {
 
     echo "  Attempting auto-fix with $tools (CI-matched)..."
     (eval "$fix") >/dev/null 2>&1
-    if bash -ec "$command" >/dev/null 2>&1; then
+    if step_bash "$command" >/dev/null 2>&1; then
         echo -e "  ${GREEN}✓ $tools auto-fixed files${NC}"
         FIXED_JOBS+=("$job_name ($tools)")
         PASSED_JOBS+=("$job_name")
@@ -667,8 +725,8 @@ attempt_js_fix() {
         [[ "$fix" == "$body" ]] && return 1
     fi
     echo "  Attempting auto-fix with $tool $lv (CI-matched): $fix"
-    if (eval "$cd_line"; PATH="$PWD/node_modules/.bin:$PATH"; eval "$fix") >/dev/null 2>&1 \
-        && eval "$command" >/dev/null 2>&1; then
+    if (eval "$cd_line"; PATH="$PWD/node_modules/.bin:$PATH"; eval "$fix") </dev/null >/dev/null 2>&1 \
+        && step_bash "$command" >/dev/null 2>&1; then
         echo -e "  ${GREEN}✓ $tool auto-fixed files${NC}"
         FIXED_JOBS+=("$job_name ($tool)")
         PASSED_JOBS+=("$job_name")
@@ -683,16 +741,17 @@ file_sums() {
 }
 
 # Run one step and record the outcome. Trusts the exit code — no output
-# heuristics.
+# heuristics. $3 is non-empty when CI's continue-on-error allows it to fail.
 run_job() {
     local job_name="$1"
     local command="$2"
+    local allowed="${3:-}"
 
     echo -e "${BLUE}Running: $job_name...${NC}"
     RAN_ANY=true
 
     local output exit_code=0
-    output=$(bash -ec "$command" 2>&1) || exit_code=$?  # -e, as GitHub runs steps
+    output=$(step_bash "$command" 2>&1) || exit_code=$?
 
     if [[ $exit_code -eq 0 ]]; then
         echo -e "${GREEN}✓ PASS${NC}"
@@ -700,10 +759,20 @@ run_job() {
         return 0
     fi
 
-    # Distinguish a broken local toolchain (missing shim, command not found)
+    if [[ -n "$allowed" ]]; then
+        echo -e "${YELLOW}✗ FAILED, allowed by continue-on-error${NC} (exit $exit_code)"
+        echo "$output" | head -20
+        ALLOWED_FAILURES+=("$job_name")
+        return 1
+    fi
+
+    # Distinguish a broken local toolchain (exit 127: missing command or shim)
     # from an actual lint/test failure — the fix is different (install the
     # tool), and it shouldn't be reported or auto-fixed as if code is wrong.
-    if [[ $exit_code -eq 127 ]] || echo "$output" | grep -qiE "command not found|No such file or directory.*pyenv|pyenv: .*No such file"; then
+    # Only the exit code counts: a failing test may print "command not found".
+    # The one exception blocks more: bash or dash naming a missing path is a broken script, not a missing tool.
+    if [[ $exit_code -eq 127 ]] &&
+        ! grep -qE '^[^ ]+: ((line )?[0-9]+: )?[^ :]*/[^:]*: (No such file or directory|not found)$' <<< "$output"; then
         echo -e "${RED}✗ TOOLCHAIN ISSUE${NC} (not a code failure — a required tool is missing or misconfigured)"
         echo "$output" | head -10
         FAILED_JOBS+=("$job_name (toolchain)")
@@ -719,7 +788,7 @@ run_job() {
     # successful fix, leaving an empty element that inflated the failed count.)
     local before="" fix_rc=0
     [[ "$GATE" == true ]] && before=$(file_sums)
-    attempt_fix "$job_name" "$command" || fix_rc=$?
+    if [[ "$REPORT_ONLY" == true ]]; then fix_rc=1; else attempt_fix "$job_name" "$command" || fix_rc=$?; fi
     if [[ "$GATE" == true ]]; then
         GATE_FIXED_FILES+=$(diff <(echo "$before") <(file_sums) | sed -nE 's/^> [0-9]+ [0-9]+ /  - /p')$'\n'
     fi
@@ -739,7 +808,7 @@ generate_report() {
     echo -e "${BLUE}=== Summary ===${NC}"
 
     if [[ "$RAN_ANY" != true ]]; then
-        echo -e "${YELLOW}0 steps executed — nothing runnable was discovered.${NC}"
+        echo -e "${YELLOW}0 steps executed: nothing was verified${NC} (${#SKIPPED_JOBS[@]} step(s) skipped; check those in CI)"
         echo ""
         return
     fi
@@ -749,8 +818,14 @@ generate_report() {
     local fixed=${#FIXED_JOBS[@]}
     local skipped=${#SKIPPED_JOBS[@]}
     local skipped_after_failure=${#SKIPPED_AFTER_FAILURE[@]}
+    local allowed=${#ALLOWED_FAILURES[@]}
 
-    echo "Ran: $((passed + failed)) executed, $passed passed, $failed failed, $skipped skipped (CI-only), $skipped_after_failure skipped (job already failed)"
+    echo "Ran: $((passed + failed + allowed)) executed, $passed passed, $failed failed, $skipped skipped (CI-only), $skipped_after_failure skipped (job already failed)"
+
+    if [[ $allowed -gt 0 ]]; then
+        echo -e "${YELLOW}$allowed failed but allowed (continue-on-error):${NC}"
+        for job in "${ALLOWED_FAILURES[@]}"; do echo "  - $job"; done
+    fi
 
     if [[ $fixed -gt 0 ]]; then
         echo -e "${YELLOW}Auto-fixed: $fixed job(s)${NC}"
@@ -770,9 +845,9 @@ generate_report() {
         for job in "${SKIPPED_AFTER_FAILURE[@]}"; do echo "  - $job"; done
     fi
 
-    if [[ $failed -eq 0 ]]; then
+    if [[ $failed -eq 0 && $allowed -eq 0 ]]; then
         echo -e "${GREEN}✅ All executed steps passed.${NC} ($skipped CI-only step(s) skipped — verify those in CI)"
-    else
+    elif [[ $failed -gt 0 ]]; then
         echo -e "${YELLOW}⚠️  $failed issue(s) require manual review.${NC}"
     fi
     echo ""
@@ -780,6 +855,10 @@ generate_report() {
 
 main() {
     if [[ "$INSTALL_HOOK_ONLY" == true ]]; then
+        if [[ "$NO_HOOK" == true ]]; then
+            echo -e "${RED}✗ no hook installed: --no-hook overrides --install-hook${NC}"
+            exit 1
+        fi
         install_hook "$INSTALL_HOOK_SLOT" || exit 1
         return 0
     fi
@@ -828,7 +907,8 @@ main() {
     # Build a printable job list, applying --lint/--test filtering by job name.
     declare -a DISPLAY_LINES=()
     declare -a RUNNABLE=()  # index-parallel: "job_key|display_name|b64cmd"
-    while IFS='|' read -r status b64wf b64job b64step b64cmd b64reason; do
+    declare -a RUN_ALLOWED=() RUN_PIPEFAIL=()  # same index: continue-on-error, shell: bash
+    while IFS='|' read -r status b64wf b64job b64step b64cmd b64reason allowed pipefail; do
         [[ -z "$status" ]] && continue
 
         # PIN lines carry CI's pinned tool versions: PIN|b64(tool)|b64(version).
@@ -859,6 +939,8 @@ main() {
 
         DISPLAY_LINES+=("RUN||$wf › $job › $step")
         RUNNABLE+=("${job_key}|${wf} › ${job} › ${step}|${b64cmd}")
+        RUN_ALLOWED+=("$allowed")
+        RUN_PIPEFAIL+=("$pipefail")
     done < "$TMPFILE"
 
     echo -e "${BLUE}=== Discovered ===${NC}"
@@ -895,7 +977,32 @@ main() {
     fi
     print_toolchain_section
 
-    for entry in "${RUNNABLE[@]}"; do
+    # Steps run as in CI, and their `git config --global` writes go to a throwaway file
+    # that includes the real config, so identity and URL rules still apply.
+    export CI=true
+    GLOBAL_TMP=$(mktemp "${TMPDIR:-/tmp}/gal_gitconfig.XXXXXX") || exit 1
+    trap 'rm -f "$TMPFILE" "$GLOBAL_TMP"' EXIT
+    local cfg
+    local real_cfgs=("${XDG_CONFIG_HOME:-$HOME/.config}/git/config" "$HOME/.gitconfig")
+    [[ -n "${GIT_CONFIG_GLOBAL+set}" ]] && real_cfgs=("$GIT_CONFIG_GLOBAL")
+    for cfg in "${real_cfgs[@]}"; do
+        [[ -f "$cfg" ]] || continue
+        [[ "$cfg" == /* ]] || cfg="$PWD/$cfg"
+        git config --file "$GLOBAL_TMP" --add include.path "$cfg" || exit 1
+    done
+    export GIT_CONFIG_GLOBAL="$GLOBAL_TMP"
+    # git older than 2.32 ignores GIT_CONFIG_GLOBAL: run nothing rather than risk the real file.
+    if command -v git >/dev/null 2>&1; then
+        git config --file "$GLOBAL_TMP" localci.isolated yes
+        if [[ "$(git config --global --get localci.isolated 2>/dev/null)" != yes ]]; then
+            echo -e "${RED}✗ this git cannot isolate 'git config --global' (needs 2.32 or later), so nothing was run${NC}"
+            exit 1
+        fi
+    fi
+
+    local i
+    for i in "${!RUNNABLE[@]}"; do
+        local entry="${RUNNABLE[$i]}"
         local job_key rest name b64cmd cmd
         job_key="${entry%%|*}"
         rest="${entry#*|}"
@@ -913,7 +1020,9 @@ main() {
         fi
 
         cmd=$(echo "$b64cmd" | base64 -d)
-        if ! run_job "$name" "$cmd"; then
+        STEP_PIPEFAIL="${RUN_PIPEFAIL[$i]}"
+        # A step allowed to fail does not stop its job; a job allowed to fail still stops.
+        if ! run_job "$name" "$cmd" "${RUN_ALLOWED[$i]}" && [[ "${RUN_ALLOWED[$i]}" != step ]]; then
             FAILED_JOB_KEYS+=("$job_key")
         fi
     done
